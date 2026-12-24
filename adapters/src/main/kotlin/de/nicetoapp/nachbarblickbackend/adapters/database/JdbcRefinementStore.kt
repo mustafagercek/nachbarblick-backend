@@ -72,6 +72,20 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
             kind.name.lowercase(), patterns,
         )
 
+        // Joins the raw table, because only that has an index for distances
+        override fun near(kind: AmenityKind, metres: Int): List<Pair<Int, Int>> = jdbc.query(
+            """
+            WITH visible AS MATERIALIZED (
+                SELECT id, location FROM amenities WHERE kind = ? AND municipality_key LIKE ANY (?))
+            SELECT a.id AS one, b.id AS other
+            FROM visible a JOIN raw_amenities b ON b.kind = ? AND b.id > a.id AND ST_DWithin(a.location::geography, b.location::geography, ?)
+            WHERE b.id IN (SELECT id FROM visible)
+            ORDER BY a.id, b.id
+            """,
+            { row, _ -> row.getInt("one") to row.getInt("other") },
+            kind.name.lowercase(), patterns, kind.name.lowercase(), metres,
+        )
+
         override fun id(sourceId: String, externalId: String, kind: AmenityKind): Int? = jdbc.query(
             "SELECT id FROM raw_amenities WHERE source_id = ? AND external_id = ? AND kind = ?",
             { row, _ -> row.getInt("id") }, sourceId, externalId, kind.name.lowercase(),

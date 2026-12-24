@@ -4,6 +4,7 @@ import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcRefinementStore
 import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNearby
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNested
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.SchoolTypeFromName
@@ -25,6 +26,8 @@ class RefiningConfiguration {
             HideNoRealSchools(),
             SchoolTypeFromName(),
             MergeNested(listOf(AmenityKind.SCHOOL, AmenityKind.CHILDCARE, AmenityKind.SENIOR_HOME, AmenityKind.SWIMMING_POOL)),
+            // Not for sources with one entry per place, there the same name twice is on purpose
+            MergeNearby(AmenityKind.entries - setOf(AmenityKind.CHARGING_STATION, AmenityKind.HOSPITAL)),
             CorrectionsFromFile(corrections),
         ),
         JdbcRefinementStore(jdbc, transaction),

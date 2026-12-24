@@ -6,6 +6,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# First, so that a build error does not leave an empty database. clean removes files duplicated by iCloud
+echo "Building ..."
+./gradlew --quiet --console=plain clean :app:classes
+
 echo "Deleting the development database ..."
 docker compose down --volumes
 

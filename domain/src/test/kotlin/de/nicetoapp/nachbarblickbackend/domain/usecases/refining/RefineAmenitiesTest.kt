@@ -18,9 +18,10 @@ class RefineAmenitiesTest {
     private fun school(id: Int, name: String?, vararg types: SchoolType, address: String? = null, isPrivate: Boolean? = null) =
         RefinableAmenity(id, AmenityKind.SCHOOL, name, address, types.toSet(), isPrivate, municipality = "Aalen")
 
-    private class Places(private val all: List<RefinableAmenity>, private val nested: List<Pair<Int, Int>>) : RefinablePlaces {
+    private class Places(private val all: List<RefinableAmenity>, private val pairs: List<Pair<Int, Int>>) : RefinablePlaces {
         override fun of(kind: AmenityKind) = all.filter { it.kind == kind }
-        override fun nested(kind: AmenityKind) = nested
+        override fun nested(kind: AmenityKind) = pairs
+        override fun near(kind: AmenityKind, metres: Int) = pairs
         override fun id(sourceId: String, externalId: String, kind: AmenityKind): Int? = null
         override fun covers(id: Int) = true
     }
@@ -54,6 +55,23 @@ class RefineAmenitiesTest {
         fun isPrivate(name: String, known: Boolean? = null) = SchoolTypeFromName().on(school(1, name, isPrivate = known)).any { it.second == IS_PRIVATE }
         assertEquals(listOf(true, false, false, false),
             listOf(isPrivate("Freie Waldorfschule Aalen"), isPrivate("Freie Schule", known = false), isPrivate("Grundschule Freiburg"), isPrivate("Katholische Grundschule")))
+    }
+
+    @Test
+    fun `the same name nearby becomes one`() {
+        fun nearby(vararg places: RefinableAmenity, near: List<Pair<Int, Int>>) = MergeNearby(listOf(AmenityKind.SCHOOL)).on(*places, nested = near).toSet()
+
+        // the one with an address stays and gets what the other one knows
+        assertEquals(
+            setOf(Triple(1, DUPLICATE_OF, "2"), Triple(2, SCHOOL_TYPES, "{primary}")),
+            nearby(school(1, "Café-Schule", PRIMARY), school(2, "CAFÉ SCHULE", address = "Weg 1"), near = listOf(1 to 2)),
+        )
+        // similar, unnamed or of another type
+        assertEquals(emptySet<Any>(), nearby(school(1, "Stemke"), school(2, "Stemkes Schule"), near = listOf(1 to 2)))
+        assertEquals(emptySet<Any>(), nearby(school(1, null), school(2, null), near = listOf(1 to 2)))
+        assertEquals(emptySet<Any>(), nearby(school(1, "Schiller", PRIMARY), school(2, "Schiller", GYMNASIUM), near = listOf(1 to 2)))
+        // 3 is near 2, but not near 1, which stays
+        assertEquals(setOf(Triple(2, DUPLICATE_OF, "1")), nearby(school(1, "A"), school(2, "A"), school(3, "A"), near = listOf(1 to 2, 2 to 3)))
     }
 
     @Test

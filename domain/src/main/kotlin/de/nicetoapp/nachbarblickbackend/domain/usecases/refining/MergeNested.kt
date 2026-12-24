@@ -2,7 +2,6 @@ package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
-import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
@@ -15,15 +14,12 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
  * - "Turnhalle" or "Hauptgebäude" is never a place of its own, only a part of the one around it. In the grounds of a school
  *   that is everything that does not sound like a school: "Saal", "Rosa Villa"
  *
- * Same names next to each other stay, they can be two sites.
+ * Same names next to each other are for [MergeNearby].
  */
 class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
     override val name = "merge_nested"
 
     override fun refine(places: RefinablePlaces) = kinds.flatMap { refine(places.of(it), places.nested(it)) }
-
-    /** [members]: all entries that turned out to be this place */
-    private class Merged(val place: RefinableAmenity, val members: Set<Int>)
 
     private fun refine(places: List<RefinableAmenity>, nested: List<Pair<Int, Int>>): List<Refinement> {
         val original = places.associateBy { it.id }
@@ -50,7 +46,7 @@ class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
                 result.members.forEach { merged[it] = result }
             }
         }
-        return hidden + merged.values.distinct().filter { it.members.size > 1 }.flatMap { findings(it, original.getValue(it.place.id)) }
+        return hidden + merged.values.distinct().filter { it.members.size > 1 }.flatMap { it.findings(original.getValue(it.place.id), "same place, one lies inside the other") }
     }
 
     /** The entry with an address counts, that is usually the building. The others fill its gaps */
@@ -67,17 +63,6 @@ class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
                 isPrivate = places.firstNotNullOfOrNull { it.isPrivate },
             ),
             (all + parts).flatMap { it.members }.toSet(),
-        )
-    }
-
-    private fun findings(result: Merged, before: RefinableAmenity): List<Refinement> {
-        val now = result.place
-        val reason = "from a duplicate"
-        return (result.members - now.id).map { Refinement.duplicate(it, now.id, "same place, one lies inside the other") } + listOfNotNull(
-            Refinement(now.id, RefinedField.NAME, now.name, reason).takeIf { now.name != before.name },
-            Refinement(now.id, RefinedField.ADDRESS, now.address, reason).takeIf { now.address != before.address },
-            Refinement.schoolTypes(now.id, now.schoolTypes, reason).takeIf { now.schoolTypes != before.schoolTypes },
-            now.isPrivate?.let { Refinement.isPrivate(now.id, it, reason) }.takeIf { now.isPrivate != before.isPrivate },
         )
     }
 

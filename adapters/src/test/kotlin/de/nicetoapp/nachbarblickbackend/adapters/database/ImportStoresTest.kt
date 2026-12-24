@@ -4,6 +4,7 @@ import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
 import de.nicetoapp.nachbarblickbackend.domain.model.*
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.HideNoRealSchools
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNested
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNearby
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.SchoolTypeFromName
 import org.flywaydb.core.Flyway
@@ -299,6 +300,23 @@ class ImportStoresTest {
         assertEquals(true, error.message!!.contains("entry 1"))
         assertEquals(3, schools().size)
         assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM raw_amenities", Int::class.java))
+    }
+
+    @Test
+    fun `merges the same name within 50 m`() {
+        save(areas("A"))
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities", { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) })!!
+        // 0.0001 degrees to the north are 11 m
+        fun shop(id: String, name: String, north: Int, address: String? = null, kind: AmenityKind = AmenityKind.BAKERY) =
+            Amenity(id, kind, name, address, GeoPoint(at.lat + north * 0.0001, at.lon), null, null)
+        val shops = listOf(
+            shop("point", "Berroth", 0), shop("building", "BERROTH", 3, "Weg 1"), shop("branch", "Berroth", 9), shop("other", "Ecker", 1),
+            shop("cafe", "Berroth", 0, kind = AmenityKind.CAFE),
+        )
+        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, shops, 0), source)
+        RefineAmenities(listOf(MergeNearby(listOf(AmenityKind.BAKERY, AmenityKind.CAFE))), JdbcRefinementStore(jdbc, transaction)).run()
+        assertEquals(listOf("branch", "building", "cafe", "other"), jdbc.queryForList("SELECT external_id FROM amenities ORDER BY external_id", String::class.java))
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM raw_amenities", Int::class.java))
     }
 
     @Test

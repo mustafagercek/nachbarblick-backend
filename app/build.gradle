@@ -19,6 +19,11 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-postgresql'
 }
 
+springBoot {
+    // Fixed, because searching for it fails as soon as iCloud duplicates the class in the build folder
+    mainClass = 'de.nicetoapp.nachbarblickbackend.app.NachbarblickBackendApplicationKt'
+}
+
 tasks.named('bootRun') {
     workingDir = rootDir  // compose.yaml and .env are there
 }

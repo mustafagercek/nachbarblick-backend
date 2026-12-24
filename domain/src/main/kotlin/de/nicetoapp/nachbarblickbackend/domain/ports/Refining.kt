@@ -22,6 +22,9 @@ interface RefinablePlaces {
     /** Which of [of] lie inside the outline of another one: outer to inner, the smallest outer first */
     fun nested(kind: AmenityKind): List<Pair<Int, Int>>
 
+    /** Which of [of] are at most [metres] apart, each pair once */
+    fun near(kind: AmenityKind, metres: Int): List<Pair<Int, Int>>
+
     /** Also finds hidden places and those in other areas. Null if there is no such place */
     fun id(sourceId: String, externalId: String, kind: AmenityKind): Int?
 
