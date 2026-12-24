@@ -1,0 +1,14 @@
+[
+    {
+        "kind": "district",
+        "text": "Ostalbkreis",
+        "district_type": "rural",
+        "district_key": "08136",
+        "bbox": {
+            "west": 9.61906177704645,
+            "south": 48.71465151717003,
+            "east": 10.45710738771512,
+            "north": 49.06086347233947
+        }
+    }
+]

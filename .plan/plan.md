@@ -1,0 +1,40 @@
+# Plan: Nachbarblick-Backend in Kotlin + Spring
+
+Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
+
+## Schritt 1: Datenbank + Importe ✅
+- [x] Module `domain`, `adapters`, `app` · Flyway mit `V1__init.sql` (aus der Übergabe, `source_id` jetzt hinten) · Port 8000 · `.env`
+- [x] `RunImports`, Import `areas` (JTS statt `ST_CoverageSimplify`), Import `population`
+- [x] Import `solar_parks` (Freifläche ab 100 kW, Dach ab 1 MW) + `battery_storages` (ab 1 MW, ohne Pumpspeicher), ganz Deutschland
+- [x] Import `amenities` aus OpenStreetMap: 21 Arten, erst Baden-Württemberg (`nachbarblick.osm.region`, später `germany`) · Arten als Enum `AmenityKind` in `domain`, je Quelle ein eigener Parser
+- [x] `municipality_key` mit Fremdschlüssel bei `energy_projects` + allen drei Anlagen-Tabellen
+- [x] Alle Kontrollzahlen aus Abschnitt 11 zu Gebieten + Einwohnern stimmen, zweiter Import: 0 neu, 0 geändert
+- [x] Import `wind_turbines`: ganz Deutschland (nur an Land) · Ostalbkreis: 29 geplant, 82 in Betrieb wie in der Übergabe
+
+## Schritt 2: Schema (`schema.puml`)
+Reihenfolge: erst Bild, dann Änderungen direkt in `V1__init.sql` + `scripts/reset-db.sh`. Neue Migrationen (`V2__…`) erst, wenn es eine Datenbank gibt, die man nicht löschen kann.
+
+- [ ] Gebiete durchgehen: `districts`, `municipalities`, `population`, `broadband_coverage`
+- [ ] Energie durchgehen: `energy_projects`, `wind_turbines`, `solar_parks`, `battery_storages`
+- [ ] Orte + Pläne durchgehen: `amenities`, `public_transport_*`, `development_plans`
+- [ ] 4 Tabellen fehlen im Bild: `sources`, `source_coverage`, `import_runs`, `import_issues` → als Gruppe „Technik“ ergänzen
+- [ ] Felder ergänzen, die die API braucht: `districts.status`, `label_point` (Kreis + Gemeinde) · neu: `municipality_type`, `center_point`
+- [ ] Farbe „vorhanden“ neu festlegen: Importe gibt es für Gebiete, Einwohner, Windräder, Solar, Speicher + Orte
+- [ ] Beschlossene Änderungen in `V1__init.sql` eintragen, Bild und Datenbank vergleichen
+
+**Zu entscheiden (mit Vorschlag)**
+- `population.average_age` braucht eine andere Quelle → Spalte weglassen, später eigene Tabelle
+- Tabellen ohne Import (Internet, Haltestellen, Bebauungspläne) → sind mit `V1` leer angelegt · so lassen
+
+**Fertig, wenn** Bild und Datenbank übereinstimmen
+
+## Danach: weitere Importe
+3. Haltestellen
+4. Internet, Bebauungspläne: Quellen erst klären
+
+## Später: API + Frontend (vorerst zurückgestellt)
+- `GET /v1/districts`, Gemeinden, Kacheln, Suche
+- Kennzahlen, Verlauf, Energie-Vorhaben
+- Frontend umstellen, Python-Backend löschen
+
+Jeder Schritt wird gegen `openapi.json`, `beispiele/` und die Zahlen in Abschnitt 11 der Übergabe geprüft.

@@ -1,0 +1,68 @@
+package de.nicetoapp.nachbarblickbackend.adapters.sources
+
+import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
+import de.nicetoapp.nachbarblickbackend.domain.model.Amenity
+import de.nicetoapp.nachbarblickbackend.domain.model.AmenityExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.GeoPoint
+import de.nicetoapp.nachbarblickbackend.domain.model.Source
+import de.nicetoapp.nachbarblickbackend.domain.model.StateKey
+import de.nicetoapp.nachbarblickbackend.domain.ports.AmenitySource
+import java.nio.file.Files
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+
+val OSM = Source(
+    id = "osm",
+    name = "OpenStreetMap",
+    url = "https://www.openstreetmap.org/copyright",
+    license = "ODbL-1.0",
+    attribution = "© OpenStreetMap-Mitwirkende, ODbL",
+)
+
+/** One file per region. Baden-Württemberg has ~660 MB, all of Germany ~4.9 GB */
+enum class OsmRegion(internal val path: String, internal val state: StateKey?) {
+    BADEN_WUERTTEMBERG("europe/germany/baden-wuerttemberg", StateKey("08")),
+    GERMANY("europe/germany", null),
+}
+
+/**
+ * Downloads OpenStreetMap from Geofabrik, which publishes a new file every day.
+ *
+ * Volunteers maintain OpenStreetMap, so the data has gaps:
+ *
+ * - **Closed places** stay until somebody notices, **new ones** can be missing. Restaurants, small shops and
+ *   doctors change most often. "None found" does not mean that there is none.
+ * - **Schools** mostly do not say whether they are primary or secondary, so there is only one kind.
+ * - **Duplicates** are possible: a shop drawn once as a point and once as a building.
+ * - **Large areas** like parks are only a point inside. The distance to their edge can be much shorter.
+ */
+class OsmAmenitySource(
+    private val downloads: Downloads,
+    private val region: OsmRegion,
+    private val baseUrl: String = "https://download.geofabrik.de/",
+) : AmenitySource {
+
+    @OptIn(ExperimentalPathApi::class)
+    override fun fetch(): AmenityExtract {
+        val folder = Files.createTempDirectory("nachbarblick-osm")
+        try {
+            val file = downloads.verified("$baseUrl${region.path}-latest.osm.pbf", folder.resolve("region.osm.pbf"))
+            val keys = OSM_AMENITY_KINDS.flatMap { it.tags.toList() }.map { it.first }.toSet()
+            val found = OsmFile(file).read(keys) { tags -> OSM_AMENITY_KINDS.any { it.matches(tags) } }
+            return AmenityExtract(found.dataDate, region.state, found.places.flatMap(::toAmenities), found.withoutPosition)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    private fun toAmenities(place: OsmPlace) = OSM_AMENITY_KINDS.filter { it.matches(place.tags) }.map { it.kind }.map { kind ->
+        Amenity(
+            externalId = place.id,
+            kind = kind,
+            name = if (kind.personalNames) null else place.tags["name"] ?: place.tags["brand"],
+            address = place.tags["addr:street"]?.let { listOfNotNull(it, place.tags["addr:housenumber"]).joinToString(" ") },
+            location = GeoPoint(place.lat, place.lon),
+            lastEdited = place.lastEdited,
+        )
+    }
+}

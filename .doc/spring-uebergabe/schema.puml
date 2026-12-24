@@ -1,0 +1,146 @@
+@startuml
+' Zeichnet ohne Graphviz
+!pragma layout smetana
+left to right direction
+hide circle
+hide methods
+hide empty members
+skinparam shadowing false
+skinparam class {
+  BackgroundColor White
+  BackgroundColor<<vorhanden>> #DDF0E4
+}
+hide <<vorhanden>> stereotype
+title Datenbankschema
+
+' --- Gebiete ---
+entity districts <<vorhanden>> {
+  * {field} key : char(5)
+  * name : text
+  * state : text
+  district_type : rural | urban
+  area_km2 : numeric
+  boundary : Fläche
+}
+
+entity municipalities <<vorhanden>> {
+  * {field} key : char(8)
+  * {field} district_key : char(5)
+  * name : text
+  area_km2 : numeric
+  data_date : date
+  boundary : Fläche
+}
+
+entity population <<vorhanden>> {
+  * {field} municipality_key : char(8)
+  * date : date
+  * total : integer
+  average_age : float
+}
+
+entity broadband_coverage {
+  * {field} municipality_key : char(8)
+  * date : date
+  fiber_percent : float
+  gigabit_percent : float
+  mbit_100_percent : float
+  mobile_5g_percent : float
+}
+
+' --- Orte ---
+entity amenities {
+  * id : integer
+  * {field} municipality_key : char(8)
+  * kind : siehe Notiz
+  * location : Punkt
+  name : text
+}
+
+note top of amenities
+  <b>kind</b>
+  supermarket, bakery, butcher, drugstore
+  childcare, primary_school, secondary_school
+  doctor, dentist, pharmacy, hospital
+  playground, swimming_pool
+end note
+
+entity public_transport_stations {
+  * id : integer
+  {field} municipality_key : char(8)
+  * name : text
+  * location : Punkt
+  * modes : Liste aus bus, tram, train
+}
+
+entity public_transport_connections {
+  * from_station_id : integer
+  * to_station_id : integer
+  * mode : bus | tram | train
+  * line : text
+  * departures_per_weekday : integer
+}
+
+' --- Energie-Vorhaben ---
+entity energy_projects <<vorhanden>> {
+  * id : integer
+  * {field} municipality_key : char(8)
+  * type : wind | solar | storage
+  * name : text
+  * status : planned | approved | operating | ...
+  expected_start : date
+  source_url : text
+}
+
+entity wind_turbines <<vorhanden>> {
+  * energy_project_id : integer
+  location : Punkt
+  hub_height_m : float
+  rotor_diameter_m : float
+  power_mw : float
+}
+
+entity solar_parks {
+  * energy_project_id : integer
+  location : Punkt
+  kind : open_land | roof
+  power_mw : float
+  area_ha : float
+}
+
+entity battery_storages {
+  * energy_project_id : integer
+  location : Punkt
+  power_mw : float
+  capacity_mwh : float
+}
+
+' --- Bebauungspläne ---
+entity development_plans {
+  * id : integer
+  * {field} municipality_key : char(8)
+  * name : text
+  * status : started | public_display | adopted
+  use : housing | commercial | mixed | solar | other
+  objections_until : date
+  adopted_on : date
+  area_ha : float
+  location : Punkt
+  boundary : Fläche
+  source_url : text
+}
+
+' --- Beziehungen ---
+districts ||--o{ municipalities
+municipalities ||--o{ population
+municipalities ||--o{ broadband_coverage
+municipalities ||--o{ amenities
+municipalities |o--o{ public_transport_stations
+public_transport_stations ||--o{ public_transport_connections : von
+public_transport_stations ||--o{ public_transport_connections : nach
+municipalities ||--o{ energy_projects
+municipalities ||--o{ development_plans
+energy_projects ||--o{ wind_turbines
+energy_projects ||--o{ solar_parks
+energy_projects ||--o{ battery_storages
+@enduml

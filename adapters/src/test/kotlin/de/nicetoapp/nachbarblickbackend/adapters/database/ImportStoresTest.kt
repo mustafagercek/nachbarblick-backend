@@ -1,0 +1,230 @@
+package de.nicetoapp.nachbarblickbackend.adapters.database
+
+import de.nicetoapp.nachbarblickbackend.domain.model.*
+import org.flywaydb.core.Flyway
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.locationtech.jts.io.WKBWriter
+import org.locationtech.jts.io.WKTReader
+import org.springframework.dao.DataAccessException
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DriverManagerDataSource
+import org.springframework.jdbc.support.JdbcTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import org.testcontainers.postgresql.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
+import java.time.LocalDate
+
+class ImportStoresTest {
+    private val source = Source("s", "S", "https://example.org", "free", "S")
+    private val date = LocalDate.of(2025, 12, 31)
+    private val jdbc = JdbcTemplate(dataSource)
+    private val transaction = TransactionTemplate(JdbcTransactionManager(dataSource))
+    private val areaStore = JdbcAreaStore(jdbc, transaction)
+    private val populationStore = JdbcPopulationStore(jdbc, transaction)
+
+    @BeforeEach
+    fun clean() {
+        jdbc.execute("TRUNCATE sources CASCADE")
+        JdbcSourceStore(JdbcClient.create(jdbc)).save(source)
+    }
+
+    private fun shapes(x: Int): AreaShapes {
+        fun shape(wkt: String) = Shape(WKBWriter().write(WKTReader().read(wkt)), 25832)
+        val square = shape("POLYGON(($x 5400000, ${x + 1000} 5400000, ${x + 1000} 5401000, $x 5401000, $x 5400000))")
+        return AreaShapes(square, square, shape("POINT(${x + 500} 5400500)"))
+    }
+
+    private fun areas(vararg names: String, district: String = "Ostalbkreis", type: MunicipalityType = MunicipalityType.TOWN) = Areas(
+        date,
+        listOf(DistrictData(DistrictKey("08136"), district, "Baden-Württemberg", DistrictType.RURAL, "1511.39".toBigDecimal(), shapes(580_000))),
+        names.mapIndexed { i, name -> MunicipalityData(MunicipalityKey("0813600$i"), name, type, "5.123".toBigDecimal(), shapes(580_000 + i * 1000), shapes(580_000 + i * 1000).labelPoint) },
+    )
+
+    private fun save(areas: Areas) = areaStore.save(areas, source) { DistrictStatus.ACTIVE }.let { Triple(it.new, it.changed, it.missing) }
+
+    @Test
+    fun `areas write only what changed, delete nothing and keep the status`() {
+        assertEquals(Triple(3, 0, 0), save(areas("A", "B")))
+        assertEquals(Triple(0, 0, 0), save(areas("A", "B")))
+        assertEquals(Triple(0, 2, 0), save(areas("A", "B", type = MunicipalityType.UNINCORPORATED)))
+        assertEquals(true, jdbc.queryForObject("SELECT bool_and(municipality_type = 'unincorporated' AND center_point = label_point) FROM municipalities", Boolean::class.java))
+        jdbc.update("UPDATE districts SET status = 'planned'")
+        assertEquals(Triple(0, 2, 1), save(areas("A2", district = "Neu")))
+        assertEquals("planned", jdbc.queryForObject("SELECT status FROM districts", String::class.java))
+        assertEquals(2, areaStore.countMunicipalities())
+        assertEquals(true, jdbc.queryForObject("SELECT bool_and(ST_Covers(boundary, label_point) AND ST_X(label_point) BETWEEN 5 AND 16) FROM municipalities", Boolean::class.java))
+    }
+
+    @Test
+    fun `an error leaves the old data as it was`() {
+        save(areas("A"))
+        val broken = areas("Changed").let {
+            Areas(it.dataDate, it.districts, it.municipalities + MunicipalityData(MunicipalityKey("09999001"), "No district", MunicipalityType.TOWN, null, shapes(1000), shapes(1000).labelPoint))
+        }
+        assertThrows<DataAccessException> { save(broken) }
+        assertEquals("A", jdbc.queryForObject("SELECT name FROM municipalities", String::class.java))
+    }
+
+    @Test
+    fun `population counts new, changed and missing`() {
+        save(areas("A", "B"))
+        val (a, b) = listOf("08136000", "08136001").map(::MunicipalityKey)
+        assertEquals(setOf(a, b), populationStore.municipalityKeys())
+        fun save(vararg counts: Pair<MunicipalityKey, Int>) =
+            populationStore.save(counts.map { PopulationCount(it.first, date, it.second) }, source).let { Triple(it.new, it.changed, it.missing) }
+        assertEquals(Triple(2, 0, 0), save(a to 10, b to 20))
+        assertEquals(Triple(0, 0, 0), save(a to 10, b to 20))
+        assertEquals(Triple(0, 1, 1), save(a to 11))
+    }
+
+    private val windStore = windProjectStore(jdbc, transaction)
+    private val inside = GeoPoint(48.745, 10.095) // roughly in the first test municipality
+
+    private fun turbine(id: String, power: Double = 3.0, location: GeoPoint? = inside) = Plant(id, MunicipalityKey("08136001"), location, power, WindDetails(149.0, null))
+
+    private fun project(id: String, vararg turbines: Plant<WindDetails>) = EnergyProject(
+        id, "Park", MunicipalityKey("08136000"), EnergyProjectStatus.PLANNED, date, "https://example.org", turbines.toList(),
+    )
+
+    private fun save(vararg projects: EnergyProject<WindDetails>) =
+        windStore.save(projects.toList(), source).let { Triple(it.new, it.changed, it.missing) }
+
+    @Test
+    fun `wind projects change with their turbines and are marked when gone`() {
+        save(areas("A", "B"))
+        fun updated() = jdbc.queryForObject("SELECT updated_at FROM energy_projects WHERE external_id = 'p'", java.time.OffsetDateTime::class.java)
+        assertEquals(Triple(2, 0, 0), save(project("p", turbine("1"), turbine("2", location = null)), project("q", turbine("3"))))
+        val before = updated()
+        assertEquals(Triple(0, 0, 0), save(project("p", turbine("1"), turbine("2", location = null)), project("q", turbine("3"))))
+        assertEquals(before, updated())
+        assertEquals(Triple(0, 1, 0), save(project("p", turbine("1", power = 4.0), turbine("2", location = null)), project("q", turbine("3"))))
+        // Turbine 2 is gone, 3 has moved from q to p
+        assertEquals(Triple(0, 1, 1), save(project("p", turbine("1", power = 4.0), turbine("3"))))
+        assertEquals(1, windStore.count())
+        assertEquals(listOf("1 p 08136001 t", "2 p 08136001 f", "3 p 08136001 t"), jdbc.queryForList("SELECT concat_ws(' ', t.external_id, p.external_id, t.municipality_key, t.missing_since IS NULL) FROM wind_turbines t JOIN energy_projects p ON p.id = energy_project_id ORDER BY 1", String::class.java))
+        assertEquals(Triple(0, 1, 0), save(project("p", turbine("1", power = 4.0), turbine("3")), project("q")))
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM source_coverage WHERE status = 'available'", Int::class.java))
+    }
+
+    @Test
+    fun `solar and storage do not touch each other or the wind projects`() {
+        save(areas("A", "B"))
+        save(project("w", turbine("1")))
+        val key = MunicipalityKey("08136000")
+        fun <D> single(id: String, details: D) =
+            listOf(EnergyProject(id, "P", key, EnergyProjectStatus.OPERATING, null, "u", listOf(Plant("$id-1", key, null, 2.5, details))))
+        val solar = solarProjectStore(jdbc, transaction)
+        val storage = storageProjectStore(jdbc, transaction)
+        repeat(2) { round ->
+            val expected = ImportResult(if (round == 0) 1 else 0, 0, 0)
+            assertEquals(expected, solar.save(single("s", SolarDetails(SolarKind.OPEN_LAND, 3.5)), source))
+            assertEquals(expected, storage.save(single("b", StorageDetails(5.0)), source))
+        }
+        solar.save(single("s2", SolarDetails(SolarKind.ROOF, null)), source, fresh = true)
+        assertEquals(listOf(1, 1, 1), listOf(windStore, solar, storage).map { it.count() })
+        assertEquals(listOf("s2 solar roof 2.5"), jdbc.queryForList("SELECT concat_ws(' ', p.external_id, type, kind, power_mw) FROM solar_parks s JOIN energy_projects p ON p.id = s.energy_project_id", String::class.java))
+        assertEquals(5.0, jdbc.queryForObject("SELECT capacity_mwh FROM battery_storages WHERE missing_since IS NULL", Double::class.java))
+    }
+
+    @Test
+    fun `fresh replaces everything, but an error keeps the old data`() {
+        save(areas("A", "B"))
+        val a = MunicipalityKey("08136000")
+        populationStore.save(listOf(PopulationCount(a, date, 1)), source)
+        save(project("old", turbine("1")))
+
+        val unknown = MunicipalityKey("09999001")
+        assertThrows<DataAccessException> { populationStore.save(listOf(PopulationCount(unknown, date, 1)), source, fresh = true) }
+        assertThrows<DataAccessException> { windStore.save(listOf(project("x").copy(municipality = unknown)), source, fresh = true) }
+        assertEquals(1, windStore.count())
+        assertEquals(1, jdbc.queryForObject("SELECT total FROM population", Int::class.java))
+
+        assertEquals(ImportResult(1, 0, 0), populationStore.save(listOf(PopulationCount(a, date.minusYears(1), 2)), source, fresh = true))
+        assertEquals(ImportResult(1, 0, 0), windStore.save(listOf(project("new", turbine("1"))), source, fresh = true))
+        assertEquals(listOf("new"), jdbc.queryForList("SELECT external_id FROM energy_projects", String::class.java))
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM population", Int::class.java))
+    }
+
+    @Test
+    fun `amenities get their municipality and keep what is gone`() {
+        save(areas("A", "B"))
+        val store = JdbcAmenityStore(jdbc, transaction)
+        val (a, b) = jdbc.query("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        fun place(id: String, kind: AmenityKind, at: GeoPoint, name: String? = "\"Zum, Löwen\"") = Amenity(id, kind, name, "Weg 1", at, date)
+        fun save(vararg places: Amenity, state: String? = null, fresh: Boolean = false) =
+            store.save(AmenityExtract(date, state?.let(::StateKey), places.toList(), 0), source, fresh)
+
+        val outside = place("n9", AmenityKind.CAFE, GeoPoint(0.0, 0.0))
+        val first = save(place("n1", AmenityKind.BAKERY, a), place("n1", AmenityKind.CAFE, a), place("w1", AmenityKind.DOCTOR, b, name = null), outside)
+        assertEquals(ImportResult(3, 0, 0, listOf("1 outside our municipalities left out")), first)
+        assertEquals(
+            listOf("n1 bakery 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "n1 cafe 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "w1 doctor 08136001 Weg 1 2025-12-31"),
+            jdbc.queryForList("SELECT concat_ws(' ', external_id, kind, municipality_key, name, address, last_edited) FROM amenities ORDER BY 1", String::class.java),
+        )
+        val second = save(place("n1", AmenityKind.BAKERY, a, name = "Neu"), place("w1", AmenityKind.DOCTOR, b, name = null), state = "08")
+        assertEquals(Triple(0, 1, 1), Triple(second.new, second.changed, second.missing))
+        assertEquals(2, store.count(source))
+        val back = save(place("n1", AmenityKind.BAKERY, a, name = "Neu"), place("n1", AmenityKind.CAFE, a), place("w1", AmenityKind.DOCTOR, b, name = null))
+        assertEquals(Triple(0, 1, 0), Triple(back.new, back.changed, back.missing))
+
+        // Another source neither counts nor touches these
+        val other = source.copy(id = "other")
+        JdbcSourceStore(JdbcClient.create(jdbc)).save(other)
+        assertEquals(1, store.save(AmenityExtract(date, null, listOf(place("n1", AmenityKind.BAKERY, a)), 0), other).new)
+        assertEquals(listOf(3, 1), listOf(store.count(source), store.count(other)))
+
+        // Nothing in the state: refused, old data stays. The database refuses names of doctors as well
+        assertThrows<SuspiciousImport> { save(place("n1", AmenityKind.BAKERY, a), state = "09", fresh = true) }
+        assertThrows<DataAccessException> { jdbc.update("UPDATE amenities SET name = 'Dr. Erika Beispiel' WHERE kind = 'doctor'") }
+        assertEquals(3, store.count(source))
+        assertEquals(1, save(place("n5", AmenityKind.PARK, a), fresh = true).new)
+        assertEquals(1, store.count(source))
+    }
+
+    @Test
+    fun `distances are measured to the boundaries`() {
+        save(areas("A", "B"))
+        val distances = JdbcAreaDistances(JdbcClient.create(jdbc))
+        val a = MunicipalityKey("08136000")
+        val label = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities WHERE key = '08136000'",
+            { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) })
+        val far = GeoPoint(label.lat + 1, label.lon) // about 111 km north
+        assertEquals(listOf(0L, null, 111L), distances.toMunicipalityKm(listOf(a to label, MunicipalityKey("09999001") to label, a to far)).map { it?.let(Math::round) })
+        assertEquals(setOf(a), distances.knownMunicipalities(setOf(a, MunicipalityKey("09999001"))))
+        assertEquals(emptyList<Double?>(), distances.toMunicipalityKm(emptyList()))
+    }
+
+    @Test
+    fun `runs are recorded`() {
+        val log = JdbcImportRunLog(JdbcClient.create(jdbc))
+        log.finish(log.start("areas", source), ImportResult(1, 2, 3, issues = listOf(ImportIssue("x", "odd"))))
+        assertEquals("odd", jdbc.queryForObject("SELECT reason FROM import_issues", String::class.java))
+        log.fail(log.start("population", source), "broken")
+        assertEquals(
+            listOf("ok 1 2 3 -", "failed - - - broken"),
+            jdbc.queryForList("SELECT concat_ws(' ', result, coalesce(new::text, '-'), coalesce(changed::text, '-'), coalesce(missing::text, '-'), coalesce(error, '-')) FROM import_runs WHERE finished IS NOT NULL ORDER BY id", String::class.java),
+        )
+    }
+
+    companion object {
+        private val postgres = PostgreSQLContainer(DockerImageName.parse("postgis/postgis:16-3.4").asCompatibleSubstituteFor("postgres"))
+        private val dataSource by lazy { DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password) }
+
+        @BeforeAll
+        @JvmStatic
+        fun start() {
+            postgres.start()
+            Flyway.configure().dataSource(dataSource).load().migrate()
+        }
+
+        @AfterAll
+        @JvmStatic
+        fun stop() = postgres.stop()
+    }
+}

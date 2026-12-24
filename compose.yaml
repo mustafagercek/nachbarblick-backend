@@ -1,0 +1,17 @@
+services:
+  db:
+    image: 'postgis/postgis:16-3.4'
+    labels:
+      # Spring only recognises the image name 'postgres' by itself
+      org.springframework.boot.service-connection: postgres
+    environment:
+      POSTGRES_DB: '${POSTGRES_DB:?copy .env.example to .env}'
+      POSTGRES_USER: '${POSTGRES_USER:?copy .env.example to .env}'
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?copy .env.example to .env}'
+    ports:
+      - '127.0.0.1:5434:5432'
+    volumes:
+      - 'db-data:/var/lib/postgresql/data'
+
+volumes:
+  db-data:

@@ -1,0 +1,20 @@
+[
+    {
+        "id": "population",
+        "name": "Einwohner",
+        "unit": null,
+        "visualization": "bars"
+    },
+    {
+        "id": "area",
+        "name": "Fläche",
+        "unit": "km²",
+        "visualization": "bars"
+    },
+    {
+        "id": "population_density",
+        "name": "Einwohner je km²",
+        "unit": null,
+        "visualization": "color"
+    }
+]
