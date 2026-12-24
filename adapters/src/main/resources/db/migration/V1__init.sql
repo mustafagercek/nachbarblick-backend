@@ -191,6 +191,7 @@ CREATE TABLE IF NOT EXISTS raw_amenities (
     kind              text NOT NULL,  -- which ones there are is only in the code, so that a new one needs no change here
     name              text,
     address           text,  -- street and house number, often empty
+    website           text,  -- often empty
     location          geometry(Point, 4326) NOT NULL,
     area              geometry(Geometry, 4326),  -- outline, empty if the source only has a point
     last_edited       date,  -- in the source. Old does not mean wrong
@@ -199,7 +200,7 @@ CREATE TABLE IF NOT EXISTS raw_amenities (
     missing_since     timestamptz,
     source_id         text NOT NULL REFERENCES sources(id),
     UNIQUE (source_id, external_id, kind),  -- one place can be a bakery and a cafe
-    CONSTRAINT raw_amenities_no_personal_names CHECK (kind NOT IN ('doctor','dentist','physiotherapist','veterinarian') OR name IS NULL)
+    CONSTRAINT raw_amenities_no_personal_names CHECK (kind NOT IN ('doctor','dentist','physiotherapist','veterinarian') OR (name IS NULL AND website IS NULL))
 );
 CREATE INDEX IF NOT EXISTS raw_amenities_municipality_idx  ON raw_amenities (municipality_key, kind);
 CREATE INDEX IF NOT EXISTS raw_amenities_location_idx      ON raw_amenities USING gist ((location::geography));
@@ -237,7 +238,7 @@ CREATE TABLE IF NOT EXISTS raw_hospitals (
 -- Created again with each run. If several steps say something about the same field, the last step wins
 CREATE TABLE IF NOT EXISTS amenity_refinements (
     amenity_id        integer NOT NULL REFERENCES raw_amenities(id) ON DELETE CASCADE,
-    field             text NOT NULL,  -- hidden, duplicate_of, name, address, school_types, is_private
+    field             text NOT NULL,  -- hidden, duplicate_of, name, address, website, school_types, is_private
     step_order        integer NOT NULL,
     step              text NOT NULL,
     value             text,  -- empty = explicitly nothing, e.g. no duplicate
@@ -253,6 +254,7 @@ CREATE VIEW amenities AS
 SELECT a.id, a.kind,
     coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'name' ORDER BY step_order DESC LIMIT 1), a.name) AS name,
     coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'address' ORDER BY step_order DESC LIMIT 1), a.address) AS address,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'website' ORDER BY step_order DESC LIMIT 1), a.website) AS website,
     a.location, a.municipality_key, a.last_edited, a.source_id, a.external_id
 FROM raw_amenities a
 WHERE a.missing_since IS NULL

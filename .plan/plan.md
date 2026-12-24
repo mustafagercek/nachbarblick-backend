@@ -11,8 +11,8 @@ Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
 - [x] Eine Quelle je Art: Ladesäulen aus dem Register, Krankenhäuser aus dem Bundes-Klinik-Atlas, alles andere aus OSM
 - [x] Details in eigenen Tabellen: `schools` (Schulart, privat), `doctors` (Fachrichtung), `hospitals` (Betten, Notfallstufe, Abteilungen)
 - [x] Verfeinerung (`RefineAmenities`, `scripts/refine.sh`): Rohdaten in `raw_…`, Ergebnisse je Schritt in `amenity_refinements`, App liest nur die Views ohne Präfix (`amenities`, `schools`, `doctors`, `hospitals`, `charging_stations`)
-- [x] Schritte: keine echten Schulen ausblenden · Schulart aus dem Namen · Doppeltes in Umrissen zusammenfassen · gleicher Name bis 50 m zusammenfassen (nicht Ladesäulen, Kliniken) · Korrekturen aus `data/amenity-corrections.csv`
-- [ ] Verfeinerung mit LLM / Websuche: Ergebnisse müssen Reset und neuen Lauf überleben (Kosten), nur für neue oder geänderte Orte, mit Beleg + Sicherheit
+- [x] Schritte: keine echten Schulen ausblenden · Schulart aus Namen und Webadresse · Kitas, Hochschulen, übrige Hallen und Schulhöfe ausblenden · Doppeltes in Umrissen zusammenfassen · gleicher Name bis 50 m zusammenfassen (nicht Ladesäulen, Kliniken) · Korrekturen aus `data/amenity-corrections.csv`
+- [ ] Verfeinerung mit LLM / Websuche, erst wenn feste Regeln nicht mehr helfen: Ergebnisse müssen Reset und neuen Lauf überleben (Kosten), nur für neue oder geänderte Orte, mit Beleg + Sicherheit
 - [ ] Idee: eigene Tabelle für Störendes in der Nähe (Autobahn, Bahnlinie, Industrie, Hochspannung)
 - [ ] Vor Veröffentlichung: G-BA fragen, ob die Daten des Klinik-Atlas genutzt werden dürfen
 - [ ] Bessere Schuldaten: beim Kultusministerium BW nach Liste und Lizenz fragen (OSM kennt nur ~50 % der Schularten, ~10 % privat/öffentlich)

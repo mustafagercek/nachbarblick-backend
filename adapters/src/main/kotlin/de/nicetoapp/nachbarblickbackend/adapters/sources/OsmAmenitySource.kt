@@ -61,10 +61,25 @@ class OsmAmenitySource(
         externalId = place.id,
         kind = osm.kind,
         name = if (osm.kind.personalNames) null else place.tags["name"] ?: place.tags["brand"],
-        address = place.tags["addr:street"]?.let { listOfNotNull(it, place.tags["addr:housenumber"]).joinToString(" ") },
+        address = address(place.tags),
         location = GeoPoint(place.lat, place.lon),
         lastEdited = place.lastEdited,
         details = osm.details(place.tags),
         area = place.area,
+        website = if (osm.kind.personalNames) null else website(place.tags),
     )
 }
+
+/** Small villages have no street names: "Hinterhof 3" */
+internal fun address(tags: Map<String, String>): String? = listOf("addr", "contact").firstNotNullOfOrNull { group ->
+    val number = tags["$group:housenumber"]
+    (tags["$group:street"] ?: tags["$group:place"]?.takeIf { number != null })?.let { listOfNotNull(it, number).joinToString(" ") }
+}
+
+/** Only the first one, always with http(s). Null if there is none or it is no web address */
+internal fun website(tags: Map<String, String>): String? = listOf("website", "contact:website", "url").firstNotNullOfOrNull { key ->
+    val text = tags[key].orEmpty().substringBefore(';').trim()
+    (if ("://" in text) text else "https://$text").takeIf { WEB_ADDRESS.matches(it) }
+}
+
+private val WEB_ADDRESS = Regex("""https?://[^\s/]+\.[^\s/]+(/\S*)?""", RegexOption.IGNORE_CASE)

@@ -44,7 +44,7 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
     private inner class Places(private val patterns: Array<String>) : RefinablePlaces {
         override fun of(kind: AmenityKind): List<RefinableAmenity> = jdbc.query(
             """
-            SELECT a.id, a.name, a.address, s.school_types, s.is_private, m.name AS municipality
+            SELECT a.id, a.name, a.address, a.website, s.school_types, s.is_private, m.name AS municipality
             FROM amenities a JOIN municipalities m ON m.key = a.municipality_key LEFT JOIN schools s ON s.id = a.id
             WHERE a.kind = ? AND a.municipality_key LIKE ANY (?) ORDER BY a.id
             """,
@@ -53,7 +53,7 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
                 RefinableAmenity(
                     row.getInt("id"), kind, row.getString("name"), row.getString("address"),
                     types.orEmpty().map { SchoolType.valueOf((it as String).uppercase()) }.toSet(), row.getObject("is_private") as Boolean?,
-                    row.getString("municipality"),
+                    row.getString("municipality"), row.getString("website"),
                 )
             },
             kind.name.lowercase(), patterns,

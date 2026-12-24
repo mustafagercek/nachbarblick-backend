@@ -59,6 +59,7 @@ class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
                 name = (listOf(best) + places).firstOrNull { (nameWords(it.name) - COMMON_WORDS).isNotEmpty() }?.name
                     ?: best.name ?: places.firstNotNullOfOrNull { it.name },
                 address = best.address ?: places.firstNotNullOfOrNull { it.address },
+                website = best.website ?: places.firstNotNullOfOrNull { it.website },
                 schoolTypes = places.flatMap { it.schoolTypes }.toSet(),
                 isPrivate = places.firstNotNullOfOrNull { it.isPrivate },
             ),

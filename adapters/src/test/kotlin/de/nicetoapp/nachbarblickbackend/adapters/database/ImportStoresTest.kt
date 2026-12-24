@@ -258,7 +258,7 @@ class ImportStoresTest {
             Shape(WKBWriter().write(WKTReader().read("POLYGON(($points))")), 4326)
         }
         fun school(id: String, name: String?, address: String? = null, area: Shape? = null) =
-            Amenity(id, AmenityKind.SCHOOL, name, address, at, null, SchoolDetails(emptySet(), null), area)
+            Amenity(id, AmenityKind.SCHOOL, name, address, at, null, SchoolDetails(emptySet(), null), area, "https://$id.de")
         val store = JdbcAmenityStore(jdbc, transaction)
         fun import() = store.save(
             AmenityExtract(
@@ -294,6 +294,8 @@ class ImportStoresTest {
         val corrections = arrayOf("s,other,school,school_types,primary;hauptschule,website", "s,other,school,is_private,false,", "s,nameless,school,hidden,false,exists", "s,nameless,school,name,Neue Schule,sign")
         repeat(2) { refine(*corrections) }
         assertEquals(refined + "nameless Neue Schule {}" + "other Rauchbeinschule {primary,hauptschule} f", schools())
+
+        assertEquals("https://other.de", jdbc.queryForObject("SELECT website FROM schools WHERE external_id = 'other'", String::class.java))
 
         // A mistake in the file changes nothing
         val error = assertThrows<IllegalArgumentException> { refine("s,other,school,school_types,primry,") }

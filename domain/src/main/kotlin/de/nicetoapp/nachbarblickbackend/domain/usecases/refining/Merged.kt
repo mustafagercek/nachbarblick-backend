@@ -12,6 +12,7 @@ internal class Merged(val place: RefinableAmenity, val members: Set<Int>) {
         return (members - place.id).map { Refinement.duplicate(it, place.id, why) } + listOfNotNull(
             Refinement(place.id, RefinedField.NAME, place.name, reason).takeIf { place.name != before.name },
             Refinement(place.id, RefinedField.ADDRESS, place.address, reason).takeIf { place.address != before.address },
+            Refinement(place.id, RefinedField.WEBSITE, place.website, reason).takeIf { place.website != before.website },
             Refinement.schoolTypes(place.id, place.schoolTypes, reason).takeIf { place.schoolTypes != before.schoolTypes },
             place.isPrivate?.let { Refinement.isPrivate(place.id, it, reason) }.takeIf { place.isPrivate != before.isPrivate },
         )

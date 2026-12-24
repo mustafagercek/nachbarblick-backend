@@ -42,9 +42,12 @@ data class Amenity(
     val details: AmenityDetails? = null,
     /** Its outline, null if the source only has a point */
     val area: Shape? = null,
+    /** Null if unknown or if [AmenityKind.personalNames], because the address often has the name in it */
+    val website: String? = null,
 ) {
     init {
         require(name == null || !kind.personalNames) { "$kind must not have a name" }
+        require(website == null || !kind.personalNames) { "$kind must not have a website" }
     }
 }
 

@@ -35,6 +35,7 @@ class MergeNearby(private val kinds: List<AmenityKind>, private val metres: Int 
             if (all.size == 1) return@flatMap emptyList()
             val place = best.copy(
                 address = all.firstNotNullOfOrNull { it.address },
+                website = all.firstNotNullOfOrNull { it.website },
                 schoolTypes = all.flatMap { it.schoolTypes }.toSet(),
                 isPrivate = all.firstNotNullOfOrNull { it.isPrivate },
             )

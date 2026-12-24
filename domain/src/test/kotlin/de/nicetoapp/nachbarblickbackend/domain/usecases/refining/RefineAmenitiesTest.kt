@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class RefineAmenitiesTest {
-    private fun school(id: Int, name: String?, vararg types: SchoolType, address: String? = null, isPrivate: Boolean? = null) =
-        RefinableAmenity(id, AmenityKind.SCHOOL, name, address, types.toSet(), isPrivate, municipality = "Aalen")
+    private fun school(id: Int, name: String?, vararg types: SchoolType, address: String? = null, isPrivate: Boolean? = null, website: String? = null) =
+        RefinableAmenity(id, AmenityKind.SCHOOL, name, address, types.toSet(), isPrivate, municipality = "Aalen", website = website)
 
     private class Places(private val all: List<RefinableAmenity>, private val pairs: List<Pair<Int, Int>>) : RefinablePlaces {
         override fun of(kind: AmenityKind) = all.filter { it.kind == kind }
@@ -40,12 +40,34 @@ class RefineAmenitiesTest {
     }
 
     @Test
+    fun `hides childcare and halls, but no schools with them`() {
+        val names = listOf("Kinderhaus Loretto", "Schulkindergarten", "Hochschule Aalen", "Jugendverkehrsschule", "Grundschule und Kindergarten Hegne", "Friedrich-Fröbel-Schule & Kindergarten")
+        assertEquals(listOf(0, 1, 2, 3), HideNoRealSchools().on(*names.mapIndexed { i, name -> school(i, name) }.toTypedArray()).map { it.first })
+        val buildings = listOf("Sporthalle 3", "Oberer Schulhof", "Turnhalle", "Schulzentrum Rosenfeld mit Schülermensa", "Schulhofschule")
+        assertEquals(listOf(0, 1, 2), HideSchoolBuildings().on(*buildings.mapIndexed { i, name -> school(i, name) }.toTypedArray()).map { it.first })
+    }
+
+    @Test
+    fun `finds the types in the web address`() {
+        fun types(name: String, website: String?, vararg known: SchoolType) = SchoolTypeFromWebsite().on(school(1, name, *known, website = website)).map { it.third }
+        assertEquals(listOf("{gemeinschaftsschule}"), types("Pestalozzischule", "https://www.pestalozzi-gms.de/start"))
+        assertEquals(listOf("{hauptschule,realschule}"), types("Sulzbergschule", "http://www.wrs-rs-tal.de"))
+        assertEquals(listOf("{special_needs}"), types("Schule", "https://foerderschule-aalen.de"))
+        assertEquals(emptyList<String>(), types("Wilhelm-Röpke-Schule", "https://wrs-ettlingen.de")) // its initials
+        assertEquals(emptyList<String>(), types("Gustav-Heinemannschule", "https://ghs-pf.de"))
+        assertEquals(emptyList<String>(), types("Schule", "https://schule.rs/gymnasium"))
+        assertEquals(emptyList<String>(), types("Schule", "https://www.pestalozzi-gms.de", PRIMARY))
+        assertEquals(emptyList<String>(), types("Schule", null))
+    }
+
+    @Test
     fun `finds the types in the name`() {
         fun types(name: String, vararg known: SchoolType) = SchoolTypeFromName().on(school(1, name, *known)).filter { it.second == SCHOOL_TYPES }.map { it.third }
         assertEquals(listOf("{gymnasium}"), types("Scheffelgymnasium"))
         assertEquals(listOf("{primary,hauptschule}"), types("Schillerschule Grund- und Werkrealschule"))
         assertEquals(listOf("{primary,hauptschule,realschule}"), types("Grund-, Werkreal- und Realschule"))
         assertEquals(listOf("{special_needs}"), types("Schule für Hörgeschädigte St. Josef"))
+        assertEquals(listOf("{primary,hauptschule}"), types("GWRS Kippenheim"))
         assertEquals(emptyList<String>(), types("Schillerschule"))
         assertEquals(emptyList<String>(), types("Scheffelgymnasium", VOCATIONAL)) // the source knows better
     }
@@ -55,6 +77,19 @@ class RefineAmenitiesTest {
         fun isPrivate(name: String, known: Boolean? = null) = SchoolTypeFromName().on(school(1, name, isPrivate = known)).any { it.second == IS_PRIVATE }
         assertEquals(listOf(true, false, false, false),
             listOf(isPrivate("Freie Waldorfschule Aalen"), isPrivate("Freie Schule", known = false), isPrivate("Grundschule Freiburg"), isPrivate("Katholische Grundschule")))
+    }
+
+    @Test
+    fun `public if the name says so`() {
+        fun isPrivate(name: String) = SchoolTypeFromName().on(school(1, name)).singleOrNull { it.second == IS_PRIVATE }?.third
+        assertEquals(listOf("false", "false", null, "true"),
+            listOf("Städtisches Kolleg", "Staatliches Kolleg", "Staatlich anerkannte Schule", "Christliche Schule Aalen e.V.").map(::isPrivate))
+    }
+
+    @Test
+    fun `a duplicate gives its website`() {
+        val result = MergeNearby(listOf(AmenityKind.SCHOOL)).on(school(1, "A", address = "Weg 1"), school(2, "A", website = "https://a.de"), nested = listOf(1 to 2))
+        assertEquals(setOf(Triple(2, DUPLICATE_OF, "1"), Triple(1, WEBSITE, "https://a.de")), result.toSet())
     }
 
     @Test

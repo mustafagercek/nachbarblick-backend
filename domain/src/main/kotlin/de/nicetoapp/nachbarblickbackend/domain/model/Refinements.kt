@@ -10,10 +10,11 @@ data class RefinableAmenity(
     val isPrivate: Boolean? = null,
     /** Name of the town, because many places have it in their name */
     val municipality: String = "",
+    val website: String? = null,
 )
 
 /** What a step can say about a place */
-enum class RefinedField { HIDDEN, DUPLICATE_OF, NAME, ADDRESS, SCHOOL_TYPES, IS_PRIVATE }
+enum class RefinedField { HIDDEN, DUPLICATE_OF, NAME, ADDRESS, WEBSITE, SCHOOL_TYPES, IS_PRIVATE }
 
 /**
  * One finding about one place. [value]: as text, null = explicitly nothing, e.g. "is no duplicate".

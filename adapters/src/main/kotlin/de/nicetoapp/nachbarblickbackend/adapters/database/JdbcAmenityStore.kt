@@ -34,12 +34,12 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
     private fun stage(amenities: List<Amenity>) {
         jdbc.execute(
             """
-            CREATE TEMP TABLE staged (external_id text, kind text, name text, address text,
+            CREATE TEMP TABLE staged (external_id text, kind text, name text, address text, website text,
                 location geometry(Point, 4326), last_edited date, area geometry) ON COMMIT DROP
             """,
         )
         copy("staged", amenities) {
-            listOf(it.externalId, it.kind.column, it.name, it.address, "SRID=4326;POINT(${it.location.lon} ${it.location.lat})", it.lastEdited,
+            listOf(it.externalId, it.kind.column, it.name, it.address, it.website, "SRID=4326;POINT(${it.location.lon} ${it.location.lat})", it.lastEdited,
                 it.area?.let { area -> HexFormat.of().formatHex(area.wkb) })
         }
     }
@@ -66,7 +66,7 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
         jdbc.update(
             """
             CREATE TEMP TABLE fetched ON COMMIT DROP AS
-            SELECT DISTINCT ON (s.external_id, s.kind) s.external_id, s.kind, s.name, s.address, s.location, s.last_edited, m.key AS municipality_key,
+            SELECT DISTINCT ON (s.external_id, s.kind) s.external_id, s.kind, s.name, s.address, s.website, s.location, s.last_edited, m.key AS municipality_key,
                 -- Some outlines cross themselves
                 ST_CollectionExtract(ST_MakeValid(ST_SetSRID(s.area, 4326)), 3) AS area
             FROM municipalities m JOIN staged s ON ST_Covers(m.boundary, s.location)
@@ -89,7 +89,7 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
             """,
             source.id,
         )
-        val columns = listOf("municipality_key", "name", "address", "location", "area", "last_edited")
+        val columns = listOf("municipality_key", "name", "address", "website", "location", "area", "last_edited")
         jdbc.execute("CREATE TEMP TABLE written (id integer, is_new boolean) ON COMMIT DROP")
         jdbc.update(
             """
