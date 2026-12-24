@@ -9,7 +9,7 @@ import org.springframework.context.ApplicationContext
 import java.time.Duration
 import java.time.Instant
 
-private const val USAGE = "Usage: import [--only areas,population,wind_turbines,solar_parks,battery_storages,amenities] [--fresh]"
+private const val USAGE = "Usage: import [--only areas,population,wind_turbines,solar_parks,battery_storages,amenities,charging_stations,hospitals] [--fresh]"
 
 internal data class ImportOptions(val only: Set<String> = emptySet(), val fresh: Boolean = false)
 

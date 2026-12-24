@@ -32,7 +32,7 @@ enum class OsmRegion(internal val path: String, internal val state: StateKey?) {
  *
  * - **Closed places** stay until somebody notices, **new ones** can be missing. Restaurants, small shops and
  *   doctors change most often. "None found" does not mean that there is none.
- * - **Schools** mostly do not say whether they are primary or secondary, so there is only one kind.
+ * - **Schools and doctors** often lack their type or specialty, see [schoolDetails] and [doctorDetails].
  * - **Duplicates** are possible: a shop drawn once as a point and once as a building.
  * - **Large areas** like parks are only a point inside. The distance to their edge can be much shorter.
  */
@@ -55,7 +55,8 @@ class OsmAmenitySource(
         }
     }
 
-    private fun toAmenities(place: OsmPlace) = OSM_AMENITY_KINDS.filter { it.matches(place.tags) }.map { it.kind }.map { kind ->
+    private fun toAmenities(place: OsmPlace) = OSM_AMENITY_KINDS.filter { it.matches(place.tags) }.map { osm ->
+        val kind = osm.kind
         Amenity(
             externalId = place.id,
             kind = kind,
@@ -63,6 +64,7 @@ class OsmAmenitySource(
             address = place.tags["addr:street"]?.let { listOfNotNull(it, place.tags["addr:housenumber"]).joinToString(" ") },
             location = GeoPoint(place.lat, place.lon),
             lastEdited = place.lastEdited,
+            details = osm.details(place.tags),
         )
     }
 }

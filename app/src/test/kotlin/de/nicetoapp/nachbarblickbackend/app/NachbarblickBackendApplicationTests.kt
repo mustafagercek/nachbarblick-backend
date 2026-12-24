@@ -28,9 +28,9 @@ class NachbarblickBackendApplicationTests {
     fun `starts, creates all tables and knows the importers`() {
         val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
             .query(Int::class.java).single()
-        assertEquals(16, tables)
+        assertEquals(20, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
-        assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities", error.message)
+        assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
     }
 
     @Test

@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.adapters.database
 import de.nicetoapp.nachbarblickbackend.adapters.util.importLog
 import de.nicetoapp.nachbarblickbackend.domain.model.Amenity
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.ImportResult
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.domain.model.SuspiciousImport
@@ -24,7 +25,7 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
         stage(extract.amenities)
         val inside = findMunicipalities(extract.state?.value)
         if (inside == 0) throw SuspiciousImport("No place is in a municipality we know, import areas first")
-        val result = write(source)
+        val result = write(extract.amenities, source)
         writeCoverage(source, extract.state?.value)
         result.copy(notes = listOf("${extract.amenities.size - inside} outside our municipalities left out"))
     }
@@ -36,20 +37,27 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
                 location geometry(Point, 4326), last_edited date) ON COMMIT DROP
             """,
         )
+        copy("staged", amenities) {
+            listOf(it.externalId, it.kind.column, it.name, it.address, "SRID=4326;POINT(${it.location.lon} ${it.location.lat})", it.lastEdited)
+        }
+    }
+
+    private fun <T> copy(table: String, rows: List<T>, values: (T) -> List<Any?>) {
         jdbc.execute(ConnectionCallback {
-            val copy = it.unwrap(PGConnection::class.java).copyAPI.copyIn("COPY staged FROM STDIN (FORMAT csv)")
-            for (rows in amenities.chunked(10_000)) {
-                val bytes = rows.joinToString("") { row -> csv(row) }.toByteArray()
+            val copy = it.unwrap(PGConnection::class.java).copyAPI.copyIn("COPY $table FROM STDIN (FORMAT csv)")
+            for (some in rows.chunked(10_000)) {
+                val bytes = some.joinToString("") { row -> csv(values(row)) }.toByteArray()
                 copy.writeToCopy(bytes, 0, bytes.size)
             }
             copy.endCopy()
         })
     }
 
+    private val AmenityKind.column get() = name.lowercase()
+
     /** Null is an empty field without quotes */
-    private fun csv(it: Amenity) =
-        listOf(it.externalId, it.kind.name.lowercase(), it.name, it.address, "SRID=4326;POINT(${it.location.lon} ${it.location.lat})", it.lastEdited)
-            .joinToString(",", postfix = "\n") { value -> value?.let { "\"${it.toString().replace("\"", "\"\"")}\"" }.orEmpty() }
+    private fun csv(values: List<Any?>) =
+        values.joinToString(",", postfix = "\n") { value -> value?.let { "\"${it.toString().replace("\"", "\"\"")}\"" }.orEmpty() }
 
     /** The source does not know the municipality. On a border two can match, then the first counts */
     private fun findMunicipalities(state: String?): Int {
@@ -68,7 +76,7 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
         return jdbc.queryForObject("SELECT count(*) FROM fetched", Int::class.java)!!
     }
 
-    private fun write(source: Source): ImportResult {
+    private fun write(amenities: List<Amenity>, source: Source): ImportResult {
         jdbc.update(
             """
             UPDATE amenities a SET missing_since = now()
@@ -78,7 +86,8 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
             source.id,
         )
         val columns = listOf("municipality_key", "name", "address", "location", "last_edited")
-        val saved = jdbc.queryForObject(
+        jdbc.execute("CREATE TEMP TABLE written (id integer, is_new boolean) ON COMMIT DROP")
+        jdbc.update(
             """
             WITH saved AS (
                 INSERT INTO amenities AS old (source_id, external_id, kind, ${columns.joinToString()})
@@ -87,17 +96,49 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
                 SET ${columns.joinToString { "$it = excluded.$it" }}, last_seen = now(), missing_since = NULL
                 WHERE old.missing_since IS NOT NULL
                     OR (${columns.joinToString { "old.$it" }}) IS DISTINCT FROM (${columns.joinToString { "excluded.$it" }})
-                RETURNING xmax = 0 AS is_new)
-            SELECT count(*) FILTER (WHERE is_new) AS new, count(*) FILTER (WHERE NOT is_new) AS changed FROM saved
+                RETURNING id, xmax = 0 AS is_new)
+            INSERT INTO written SELECT id, is_new FROM saved
             """,
-            { row, _ -> ImportResult(row.getInt("new"), row.getInt("changed"), 0) },
             source.id,
         )
+        amenities.filter { it.details != null }.groupBy { it.details!!.table }.forEach { (table, places) -> writeDetails(table, places, source) }
+        // A place whose details are new or different counts as changed, but only once
+        val saved = jdbc.queryForObject(
+            """
+            SELECT count(*) FILTER (WHERE is_new) AS new, count(*) FILTER (WHERE NOT is_new) AS changed
+            FROM (SELECT bool_or(is_new) AS is_new FROM written GROUP BY id) places
+            """,
+        ) { row, _ -> ImportResult(row.getInt("new"), row.getInt("changed"), 0) }
         jdbc.update("UPDATE amenities SET last_seen = now() WHERE source_id = ? AND missing_since IS NULL AND last_seen < now()", source.id)
         val missing = jdbc.queryForObject(
             "SELECT count(*) FROM amenities WHERE source_id = ? AND missing_since IS NOT NULL", Int::class.java, source.id,
         )!!
         return saved.copy(missing = missing)
+    }
+
+    private fun writeDetails(table: DetailsTable, amenities: List<Amenity>, source: Source) {
+        val name = table.name.lowercase()
+        val columns = table.columns.map { it.first }
+        jdbc.execute(
+            "CREATE TEMP TABLE staged_$name (external_id text, kind text, ${table.columns.joinToString { "${it.first} ${it.second}" }}) ON COMMIT DROP",
+        )
+        copy("staged_$name", amenities) { listOf(it.externalId, it.kind.column) + it.details!!.values }
+        jdbc.execute("ANALYZE staged_$name")
+        jdbc.update(
+            """
+            WITH saved AS (
+                INSERT INTO $name AS old (amenity_id, ${columns.joinToString()})
+                SELECT a.id, ${columns.joinToString { "s.$it" }}
+                FROM staged_$name s
+                    JOIN fetched USING (external_id, kind) -- not those outside our municipalities
+                    JOIN amenities a ON a.source_id = ? AND a.external_id = s.external_id AND a.kind = s.kind
+                ON CONFLICT (amenity_id) DO UPDATE SET ${columns.joinToString { "$it = excluded.$it" }}
+                WHERE ROW(${columns.joinToString { "old.$it" }}) IS DISTINCT FROM ROW(${columns.joinToString { "excluded.$it" }})
+                RETURNING amenity_id)
+            INSERT INTO written SELECT amenity_id, false FROM saved
+            """,
+            source.id,
+        )
     }
 
     private fun writeCoverage(source: Source, state: String?) {

@@ -7,14 +7,13 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.AmenitySource
 import de.nicetoapp.nachbarblickbackend.domain.ports.AmenityStore
 import de.nicetoapp.nachbarblickbackend.domain.ports.Importer
 
-/** Shops, schools, doctors and other places near a home */
+/** Shops, schools, doctors and other places near a home. One importer per source, all save to the same table */
 class ImportAmenities(
+    override val name: String,
     override val source: Source,
     private val amenitySource: AmenitySource,
     private val store: AmenityStore,
 ) : Importer {
-    override val name = "amenities"
-
     override fun run(fresh: Boolean): ImportResult {
         val extract = amenitySource.fetch()
         val known = store.count(source)

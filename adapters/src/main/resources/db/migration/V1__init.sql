@@ -197,10 +197,39 @@ CREATE TABLE IF NOT EXISTS amenities (
     missing_since     timestamptz,
     source_id         text NOT NULL REFERENCES sources(id),
     UNIQUE (source_id, external_id, kind),  -- one place can be a bakery and a cafe
-    CONSTRAINT amenities_no_personal_names CHECK (kind NOT IN ('doctor','dentist') OR name IS NULL)
+    CONSTRAINT amenities_no_personal_names CHECK (kind NOT IN ('doctor','dentist','physiotherapist','veterinarian') OR name IS NULL)
 );
 CREATE INDEX IF NOT EXISTS amenities_municipality_idx  ON amenities (municipality_key, kind);
 CREATE INDEX IF NOT EXISTS amenities_location_idx      ON amenities USING gist ((location::geography));
+
+-- Details only charging stations have. Name, address and location are in amenities
+CREATE TABLE IF NOT EXISTS charging_stations (
+    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+    max_power_kw      float8 NOT NULL,  -- strongest single plug
+    charging_points   integer NOT NULL CHECK (charging_points > 0),  -- cars that can charge at the same time
+    fast_charging     boolean NOT NULL GENERATED ALWAYS AS (max_power_kw > 22) STORED,
+    plug_types        text[] NOT NULL,  -- e.g. {type_2,ccs}
+    operating_since   date  -- the oldest unit
+);
+
+CREATE TABLE IF NOT EXISTS schools (
+    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+    school_types      text[] NOT NULL,  -- e.g. {primary,hauptschule}, {} = unknown
+    is_private        boolean  -- empty = unknown
+);
+
+CREATE TABLE IF NOT EXISTS doctors (
+    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+    specialties       text[] NOT NULL  -- e.g. {general,internal}, {} = unknown
+);
+
+CREATE TABLE IF NOT EXISTS hospitals (
+    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+    beds              integer,
+    emergency_level   integer CHECK (emergency_level BETWEEN 0 AND 3),  -- 0 = none, 1 = basic, 2 = extended, 3 = comprehensive
+    children_emergency_level integer CHECK (children_emergency_level BETWEEN 0 AND 3),
+    departments       text[] NOT NULL  -- German names
+);
 
 CREATE TABLE IF NOT EXISTS public_transport_stations (
     id                integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

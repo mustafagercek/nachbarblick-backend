@@ -153,7 +153,25 @@ class OsmAmenitySourceTest {
     }
 
     @Test
-    fun `every kind has exactly one line`() {
-        assertEquals(AmenityKind.entries, OSM_AMENITY_KINDS.map { it.kind })
+    fun `every kind has exactly one line, except those from official registers`() {
+        val official = setOf(AmenityKind.CHARGING_STATION, AmenityKind.HOSPITAL)
+        assertEquals(AmenityKind.entries.toSet() - official, OSM_AMENITY_KINDS.map { it.kind }.toSet())
+        assertEquals(OSM_AMENITY_KINDS.size, OSM_AMENITY_KINDS.map { it.kind }.toSet().size)
+    }
+
+    @Test
+    fun `keeps the useful places apart from similar ones`() {
+        fun kinds(vararg tags: Pair<String, String>) = OSM_AMENITY_KINDS.filter { it.matches(mapOf(*tags)) }.map { it.kind }
+        assertEquals(listOf(AmenityKind.SWIMMING_POOL), kinds("leisure" to "sports_centre", "sport" to "swimming", "access" to "customers"))
+        assertEquals(listOf(AmenityKind.SWIMMING_POOL), kinds("leisure" to "water_park"))
+        assertEquals(emptyList<AmenityKind>(), kinds("leisure" to "swimming_pool", "name" to "Kinderbecken"))
+        assertEquals(listOf(AmenityKind.SPORTS_FACILITY), kinds("leisure" to "sports_centre", "sport" to "tennis"))
+        assertEquals(emptyList<AmenityKind>(), kinds("leisure" to "pitch", "sport" to "soccer"))
+        assertEquals(emptyList<AmenityKind>(), kinds("leisure" to "sports_hall", "access" to "private"))
+        assertEquals(listOf(AmenityKind.SENIOR_HOME), kinds("amenity" to "social_facility", "social_facility" to "group_home", "social_facility:for" to "senior"))
+        assertEquals(emptyList<AmenityKind>(), kinds("amenity" to "social_facility", "social_facility" to "group_home", "social_facility:for" to "refugee"))
+        assertEquals(listOf(AmenityKind.BANK, AmenityKind.ATM), kinds("amenity" to "bank", "atm" to "yes"))
+        assertEquals(listOf(AmenityKind.RECYCLING_CENTRE), kinds("amenity" to "recycling", "recycling_type" to "centre"))
+        assertEquals(emptyList<AmenityKind>(), kinds("amenity" to "recycling", "recycling_type" to "container"))
     }
 }

@@ -6,7 +6,14 @@ Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
 - [x] Module `domain`, `adapters`, `app` · Flyway mit `V1__init.sql` (aus der Übergabe, `source_id` jetzt hinten) · Port 8000 · `.env`
 - [x] `RunImports`, Import `areas` (JTS statt `ST_CoverageSimplify`), Import `population`
 - [x] Import `solar_parks` (Freifläche ab 100 kW, Dach ab 1 MW) + `battery_storages` (ab 1 MW, ohne Pumpspeicher), ganz Deutschland
-- [x] Import `amenities` aus OpenStreetMap: 21 Arten, erst Baden-Württemberg (`nachbarblick.osm.region`, später `germany`) · Arten als Enum `AmenityKind` in `domain`, je Quelle ein eigener Parser
+- [x] Import `amenities` aus OpenStreetMap: 27 Arten, erst Baden-Württemberg (`nachbarblick.osm.region`, später `germany`) · Arten als Enum `AmenityKind` in `domain`, je Quelle ein eigener Parser
+- [x] Import `charging_stations`: Ladesäulenregister als zweite Quelle für `amenities` (ganz Deutschland) · Details (kW, Ladepunkte, Stecker) in eigener Tabelle `charging_stations`
+- [x] Eine Quelle je Art: Ladesäulen aus dem Register, Krankenhäuser aus dem Bundes-Klinik-Atlas, alles andere aus OSM
+- [x] Details in eigenen Tabellen: `schools` (Schulart, privat), `doctors` (Fachrichtung), `hospitals` (Betten, Notfallstufe, Abteilungen)
+- [ ] Doppelte Orte in OSM (Gebäude + Punkt, z. B. Bud Spencer Bad) zusammenfassen
+- [ ] Idee: eigene Tabelle für Störendes in der Nähe (Autobahn, Bahnlinie, Industrie, Hochspannung)
+- [ ] Vor Veröffentlichung: G-BA fragen, ob die Daten des Klinik-Atlas genutzt werden dürfen
+- [ ] Bessere Schuldaten: beim Kultusministerium BW nach Liste und Lizenz fragen (OSM kennt nur ~50 % der Schularten, ~10 % privat/öffentlich)
 - [x] `municipality_key` mit Fremdschlüssel bei `energy_projects` + allen drei Anlagen-Tabellen
 - [x] Alle Kontrollzahlen aus Abschnitt 11 zu Gebieten + Einwohnern stimmen, zweiter Import: 0 neu, 0 geändert
 - [x] Import `wind_turbines`: ganz Deutschland (nur an Land) · Ostalbkreis: 29 geplant, 82 in Betrieb wie in der Übergabe

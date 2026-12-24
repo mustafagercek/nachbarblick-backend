@@ -10,19 +10,20 @@ import java.time.LocalDate
  */
 enum class AmenityKind(val personalNames: Boolean = false) {
     // Shopping
-    SUPERMARKET, BAKERY, BUTCHER, DRUGSTORE,
+    SUPERMARKET, BAKERY, BUTCHER, DRUGSTORE, DIY_STORE,
 
     // Children
     CHILDCARE, SCHOOL, PLAYGROUND,
 
     // Health
     DOCTOR(personalNames = true), DENTIST(personalNames = true), PHARMACY, HOSPITAL,
+    PHYSIOTHERAPIST(personalNames = true), VETERINARIAN(personalNames = true), SENIOR_HOME,
 
     // Leisure
-    RESTAURANT, CAFE, PARK, GYM, LIBRARY,
+    RESTAURANT, CAFE, PARK, GYM, LIBRARY, SWIMMING_POOL, SPORTS_FACILITY,
 
     // Everyday
-    PETROL_STATION, CHARGING_STATION, BANK, POST_OFFICE, PARCEL_LOCKER,
+    PETROL_STATION, CHARGING_STATION, BANK, ATM, POST_OFFICE, PARCEL_LOCKER, RECYCLING_CENTRE,
 }
 
 /** A place near a home, e.g. a bakery or a school. One place can be several: bakery and cafe */
@@ -37,6 +38,8 @@ data class Amenity(
     val location: GeoPoint,
     /** An old date does not mean that it is wrong */
     val lastEdited: LocalDate?,
+    /** What only this kind has. Null for most */
+    val details: AmenityDetails? = null,
 ) {
     init {
         require(name == null || !kind.personalNames) { "$kind must not have a name" }

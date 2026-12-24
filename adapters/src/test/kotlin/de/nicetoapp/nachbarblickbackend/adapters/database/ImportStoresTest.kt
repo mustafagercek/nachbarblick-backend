@@ -188,6 +188,55 @@ class ImportStoresTest {
     }
 
     @Test
+    fun `charging stations keep their details`() {
+        save(areas("A", "B"))
+        val store = JdbcAmenityStore(jdbc, transaction)
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key LIMIT 1") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        fun save(details: ChargingDetails, name: String = "A", fresh: Boolean = false) =
+            store.save(AmenityExtract(date, null, listOf(Amenity("1", AmenityKind.CHARGING_STATION, name, null, at, null, details)), 0), source, fresh)
+                .let { Triple(it.new, it.changed, it.missing) }
+        fun saved() = jdbc.queryForList("SELECT concat_ws(' ', max_power_kw, charging_points, fast_charging, plug_types, operating_since) FROM charging_stations", String::class.java)
+
+        val slow = ChargingDetails(22.0, 2, setOf(PlugType.TYPE_2), null)
+        val fast = ChargingDetails(150.0, 4, setOf(PlugType.TYPE_2, PlugType.CCS), date)
+        assertEquals(Triple(1, 0, 0), save(slow))
+        assertEquals(listOf("22 2 f {type_2}"), saved())
+        assertEquals(Triple(0, 0, 0), save(slow))
+        assertEquals(Triple(0, 1, 0), save(fast))
+        assertEquals(Triple(0, 1, 0), save(slow, name = "B")) // both changed, counts once
+        assertEquals(Triple(1, 0, 0), save(fast, fresh = true))
+        assertEquals(listOf("150 4 t {type_2,ccs} 2025-12-31"), saved())
+    }
+
+    @Test
+    fun `schools, doctors and hospitals keep their details`() {
+        save(areas("A", "B"))
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key LIMIT 1") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        fun save(isPrivate: Boolean?) = JdbcAmenityStore(jdbc, transaction).save(
+            AmenityExtract(
+                date, null,
+                listOf(
+                    Amenity("1", AmenityKind.SCHOOL, "A", null, at, null, SchoolDetails(setOf(SchoolType.GYMNASIUM, SchoolType.PRIMARY), isPrivate)),
+                    Amenity("2", AmenityKind.DOCTOR, null, null, at, null, DoctorDetails(emptySet())),
+                    Amenity("3", AmenityKind.HOSPITAL, "C", null, at, null, HospitalDetails(300, 2, null, setOf("Hals-, \"Nasen\"", "Augen"))),
+                    Amenity("4", AmenityKind.BAKERY, "D", null, at, null),
+                ),
+                0,
+            ),
+            source,
+        ).let { Triple(it.new, it.changed, it.missing) }
+        fun row(sql: String) = jdbc.queryForObject(sql, String::class.java)
+
+        assertEquals(Triple(4, 0, 0), save(isPrivate = null))
+        assertEquals(Triple(0, 0, 0), save(isPrivate = null))
+        assertEquals("{primary,gymnasium}", row("SELECT concat_ws(' ', school_types, is_private) FROM schools"))
+        assertEquals(Triple(0, 1, 0), save(isPrivate = true))
+        assertEquals("{primary,gymnasium} t", row("SELECT concat_ws(' ', school_types, is_private) FROM schools"))
+        assertEquals("{}", row("SELECT specialties::text FROM doctors"))
+        assertEquals("300 2 2 Hals-, \"Nasen\"", row("SELECT concat_ws(' ', beds, emergency_level, children_emergency_level, cardinality(departments), departments[2]) FROM hospitals"))
+    }
+
+    @Test
     fun `distances are measured to the boundaries`() {
         save(areas("A", "B"))
         val distances = JdbcAreaDistances(JdbcClient.create(jdbc))

@@ -135,7 +135,7 @@ class ImportsTest {
     @Test
     fun `amenities stop below 80 percent`() {
         fun run(fetched: Int, known: Int) = ImportAmenities(
-            source,
+            "amenities", source,
             object : AmenitySource {
                 override fun fetch() = AmenityExtract(
                     LocalDate.of(2026, 12, 22), null,
@@ -155,7 +155,7 @@ class ImportsTest {
     @Test
     fun `no source can deliver names of doctors`() {
         fun place(kind: AmenityKind, name: String?) = Amenity("1", kind, name, null, GeoPoint(48.0, 10.0), null)
-        listOf(AmenityKind.DOCTOR, AmenityKind.DENTIST).forEach {
+        listOf(AmenityKind.DOCTOR, AmenityKind.DENTIST, AmenityKind.PHYSIOTHERAPIST, AmenityKind.VETERINARIAN).forEach {
             place(it, null)
             assertThrows<IllegalArgumentException> { place(it, "Dr. Erika Beispiel") }
         }

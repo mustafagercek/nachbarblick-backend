@@ -13,6 +13,10 @@ import de.nicetoapp.nachbarblickbackend.adapters.sources.MASTR
 import de.nicetoapp.nachbarblickbackend.adapters.sources.MastrBatteryStorages
 import de.nicetoapp.nachbarblickbackend.adapters.sources.MastrSolarParks
 import de.nicetoapp.nachbarblickbackend.adapters.sources.MastrWindTurbines
+import de.nicetoapp.nachbarblickbackend.adapters.sources.CHARGING_REGISTER
+import de.nicetoapp.nachbarblickbackend.adapters.sources.ChargingStationSource
+import de.nicetoapp.nachbarblickbackend.adapters.sources.HOSPITAL_ATLAS
+import de.nicetoapp.nachbarblickbackend.adapters.sources.HospitalSource
 import de.nicetoapp.nachbarblickbackend.adapters.sources.OSM
 import de.nicetoapp.nachbarblickbackend.adapters.sources.OsmAmenitySource
 import de.nicetoapp.nachbarblickbackend.adapters.sources.OsmRegion
@@ -71,7 +75,17 @@ class ImportConfiguration {
     fun importAmenities(
         @Value("\${nachbarblick.osm.region}") region: OsmRegion, jdbc: JdbcTemplate, transaction: TransactionTemplate,
     ) = ImportAmenities(
-        OSM, OsmAmenitySource(Downloads(readTimeout = Duration.ofHours(1)), region), JdbcAmenityStore(jdbc, transaction),
+        "amenities", OSM, OsmAmenitySource(Downloads(readTimeout = Duration.ofHours(1)), region), JdbcAmenityStore(jdbc, transaction),
+    )
+
+    @Bean
+    fun importChargingStations(jdbc: JdbcTemplate, transaction: TransactionTemplate) = ImportAmenities(
+        "charging_stations", CHARGING_REGISTER, ChargingStationSource(Downloads()), JdbcAmenityStore(jdbc, transaction),
+    )
+
+    @Bean
+    fun importHospitals(jdbc: JdbcTemplate, transaction: TransactionTemplate) = ImportAmenities(
+        "hospitals", HOSPITAL_ATLAS, HospitalSource(Downloads()), JdbcAmenityStore(jdbc, transaction),
     )
 
     @Bean
