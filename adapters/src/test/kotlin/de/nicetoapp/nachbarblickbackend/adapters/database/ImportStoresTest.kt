@@ -305,7 +305,7 @@ class ImportStoresTest {
     @Test
     fun `merges the same name within 50 m`() {
         save(areas("A"))
-        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities", { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) })!!
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities", { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) })
         // 0.0001 degrees to the north are 11 m
         fun shop(id: String, name: String, north: Int, address: String? = null, kind: AmenityKind = AmenityKind.BAKERY) =
             Amenity(id, kind, name, address, GeoPoint(at.lat + north * 0.0001, at.lon), null, null)

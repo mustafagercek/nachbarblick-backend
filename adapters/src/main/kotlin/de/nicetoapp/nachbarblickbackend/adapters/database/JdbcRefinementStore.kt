@@ -72,18 +72,17 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
             kind.name.lowercase(), patterns,
         )
 
-        // Joins the raw table, because only that has an index for distances
+        // Only raw tables: through the view PostgreSQL expects a single place and compares each one with all others, for many minutes
         override fun near(kind: AmenityKind, metres: Int): List<Pair<Int, Int>> = jdbc.query(
             """
-            WITH visible AS MATERIALIZED (
-                SELECT id, location FROM amenities WHERE kind = ? AND municipality_key LIKE ANY (?))
             SELECT a.id AS one, b.id AS other
-            FROM visible a JOIN raw_amenities b ON b.kind = ? AND b.id > a.id AND ST_DWithin(a.location::geography, b.location::geography, ?)
-            WHERE b.id IN (SELECT id FROM visible)
+            FROM raw_amenities a JOIN raw_amenities b
+                ON b.kind = a.kind AND b.id > a.id AND ST_DWithin(a.location::geography, b.location::geography, ?)
+            WHERE a.kind = ? AND a.municipality_key LIKE ANY (?) AND b.municipality_key LIKE ANY (?)
             ORDER BY a.id, b.id
             """,
             { row, _ -> row.getInt("one") to row.getInt("other") },
-            kind.name.lowercase(), patterns, kind.name.lowercase(), metres,
+            metres, kind.name.lowercase(), patterns, patterns,
         )
 
         override fun id(sourceId: String, externalId: String, kind: AmenityKind): Int? = jdbc.query(
