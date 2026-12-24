@@ -13,10 +13,17 @@ import org.springframework.transaction.support.TransactionTemplate
 
 class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transaction: TransactionTemplate) : RefinementStore {
 
-    override fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T {
+    override fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = run(areas, true, work)
+
+    override fun <T> tryOut(work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = run(emptySet(), false, work)
+
+    private fun <T> run(areas: Set<AreaKey>, keep: Boolean, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T {
         // Each key starts with the key of the area around it. The empty pattern % is everywhere
         val patterns = areas.map { "${it.value}%" }.ifEmpty { listOf("%") }.toTypedArray()
-        val result = transaction.execute {
+        val result = transaction.execute { status ->
+            if (!keep) status.setRollbackOnly()
+            // A second run waits here for the first one, otherwise it would not see and delete its findings. Reading stays possible
+            jdbc.execute("LOCK TABLE amenity_refinements IN SHARE ROW EXCLUSIVE MODE")
             for (area in areas) {
                 val hasPlaces = jdbc.queryForObject("SELECT EXISTS (SELECT FROM raw_amenities WHERE municipality_key LIKE ?)", Boolean::class.java, "${area.value}%")!!
                 require(hasPlaces) { "No places in ${area.value}" }

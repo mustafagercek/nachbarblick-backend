@@ -82,9 +82,14 @@ class SchoolTypeFromWebsite : RefinementStep {
         val host = school.website?.substringAfter("://")?.substringBefore('/')?.lowercase() ?: return@mapNotNull null
         if (school.schoolTypes.isNotEmpty() || "seminar" in host) return@mapNotNull null
         // Without the ending, .rs is a country. The words have umlauts, the abbreviations are in capitals
-        val words = host.substringBeforeLast('.').replace("ae", "ä").replace("oe", "ö").replace("ue", "ü")
+        val words = host.substringBeforeLast('.').replace(OUTDATED, "").replace("ae", "ä").replace("oe", "ö").replace("ue", "ü")
         val types = schoolTypesIn(words, school.name.orEmpty()) + schoolTypesIn(words.uppercase(), school.name.orEmpty())
         if (types.isEmpty()) null else Refinement.schoolTypes(school.id, types, "from the web address").copy(evidence = school.website)
+    }
+
+    private companion object {
+        // Many schools kept this address after their Hauptschule closed: ghs-reichenau.de is only a Grundschule today
+        val OUTDATED = Regex("""\bghs\b""")
     }
 }
 

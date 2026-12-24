@@ -62,6 +62,7 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
     val failed = outcomes.filterIsInstance<ImportOutcome.Failed>().map { it.importer }.toMutableList()
     val amenityImporters = context.getBeansOfType(ImportAmenities::class.java).values.map { it.name }
     if (outcomes.any { it is ImportOutcome.Ok && it.importer in amenityImporters } && !refine(context)) failed += "refine"
+    if (!quality(context, save = failed.isEmpty())) failed += "quality"
     if (failed.isEmpty()) log.info("All done in {}", since(start)) else log.error("Done in {}, but failed: {}", since(start), failed.joinToString())
     return failed.isEmpty()
 }
@@ -72,10 +73,8 @@ internal fun refine(context: ApplicationContext, areas: Set<AreaKey> = emptySet(
     val start = Instant.now()
     log.info("Refining the places{}", if (areas.isEmpty()) "" else areas.joinToString(prefix = " in ") { it.value })
     try {
-        for (step in context.getBean(RefineAmenities::class.java).run(areas)) {
-            val findings = step.findings.entries.joinToString { "${it.value} ${it.key.name.lowercase()}" }
-            log.info("  {}: {}", step.step, findings.ifEmpty { "nothing" })
-        }
+        val checks = context.getBean(RefineAmenities::class.java).run(areas) { step -> describe(step, examples = false).forEach { log.info("  {}", it) } }
+        summary(checks, all = areas.isEmpty()).forEach { log.info("  {}", it) }
         log.info("  done in {}", since(start))
         return true
     } catch (error: Exception) {

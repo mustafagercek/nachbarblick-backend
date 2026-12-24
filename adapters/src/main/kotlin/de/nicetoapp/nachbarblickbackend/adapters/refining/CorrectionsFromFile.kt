@@ -14,6 +14,7 @@ import java.nio.file.Path
 /** Corrections by hand. A file and not a table, so that they survive a reset of the database */
 class CorrectionsFromFile(private val file: Path) : RefinementStep {
     override val name = "corrections"
+    override val guesses = false
 
     override fun refine(places: RefinablePlaces): List<Refinement> = Files.newBufferedReader(file).use { reader ->
         val format = CSVFormat.DEFAULT.builder().setCommentMarker('#').setIgnoreEmptyLines(true).setTrim(true)

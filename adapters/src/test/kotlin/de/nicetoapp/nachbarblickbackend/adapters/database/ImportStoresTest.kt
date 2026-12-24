@@ -2,6 +2,7 @@ package de.nicetoapp.nachbarblickbackend.adapters.database
 
 import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
 import de.nicetoapp.nachbarblickbackend.domain.model.*
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.CheckSteps
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.HideNoRealSchools
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNested
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNearby
@@ -28,6 +29,9 @@ import org.testcontainers.utility.DockerImageName
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class ImportStoresTest {
     private val source = Source("s", "S", "https://example.org", "free", "S")
@@ -305,6 +309,35 @@ class ImportStoresTest {
     }
 
     @Test
+    fun `every table has a quality metric`() {
+        val tables = jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String::class.java).toSet() -
+            NOT_MEASURED - setOf("geography_columns", "geometry_columns") // views of PostGIS
+        assertEquals(tables, QUALITY_CHECKS.map { it.table }.toSet())
+        // All conditions are valid SQL, and an empty table is no error
+        assertEquals(setOf<Double?>(null), JdbcQualityMeter(jdbc).measure().map { it.percent }.toSet())
+    }
+
+    @Test
+    fun `measures how complete the data is`() {
+        save(areas("A", "B"))
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities LIMIT 1") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        val places = listOf(
+            Amenity("1", AmenityKind.SCHOOL, "Grundschule", null, at, null, SchoolDetails(emptySet(), false)),
+            Amenity("2", AmenityKind.SCHOOL, "Schillerschule", "Weg 1", at, null, SchoolDetails(emptySet(), null)),
+            Amenity("3", AmenityKind.PLAYGROUND, null, null, at, null),
+        )
+        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, places, 0), source)
+        RefineAmenities(listOf(SchoolTypeFromName()), JdbcRefinementStore(jdbc, transaction)).run()
+        val values = JdbcQualityMeter(jdbc).measure().associate { listOf(it.key.table, it.key.group, it.key.field).joinToString(" ") to (it.filled to it.total) }
+        assertEquals(listOf(0 to 2, 1 to 2), listOf("raw_schools  school_types", "schools  school_types").map(values::get))
+        assertEquals(listOf(0 to 2, 1 to 2), listOf("raw_schools  complete", "schools  complete").map(values::get))
+        assertEquals(listOf(1 to 2, 2 to 2), listOf("amenities school address", "amenities school complete").map(values::get))
+        // A playground needs no name
+        assertEquals(listOf(null, 1 to 1), listOf("amenities playground name", "amenities playground complete").map(values::get))
+        assertEquals(0 to 2, values["municipalities  population"])
+    }
+
+    @Test
     fun `merges the same name within 50 m`() {
         save(areas("A"))
         val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities", { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) })
@@ -319,6 +352,27 @@ class ImportStoresTest {
         RefineAmenities(listOf(MergeNearby(listOf(AmenityKind.BAKERY, AmenityKind.CAFE))), JdbcRefinementStore(jdbc, transaction)).run()
         assertEquals(listOf("branch", "building", "cafe", "other"), jdbc.queryForList("SELECT external_id FROM amenities ORDER BY external_id", String::class.java))
         assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM raw_amenities", Int::class.java))
+
+        // Trying out steps leaves the findings as they are
+        CheckSteps(listOf(HideNoRealSchools()), JdbcRefinementStore(jdbc, transaction)).run()
+        assertEquals(listOf("merge_nearby"), jdbc.queryForList("SELECT step FROM amenity_refinements", String::class.java))
+    }
+
+    @Test
+    fun `a second run waits for the first one`() {
+        save(areas("A"))
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        val school = Amenity("1", AmenityKind.SCHOOL, "Grundschule", null, at, null, SchoolDetails(emptySet(), null))
+        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, listOf(school), 0), source)
+        val firstIsRunning = CountDownLatch(1)
+        fun run() = RefineAmenities(listOf(SchoolTypeFromName()), JdbcRefinementStore(jdbc, transaction)).run {
+            firstIsRunning.countDown()
+            Thread.sleep(500) // time for the second one to start
+        }.single().findings
+        val first = CompletableFuture.supplyAsync(::run)
+        firstIsRunning.await(20, TimeUnit.SECONDS)
+        val second = CompletableFuture.supplyAsync(::run)
+        assertEquals(List(2) { mapOf(RefinedField.SCHOOL_TYPES to 1) }, listOf(first, second).map { it.get(20, TimeUnit.SECONDS) })
     }
 
     @Test

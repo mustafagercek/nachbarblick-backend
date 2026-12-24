@@ -9,15 +9,23 @@ import kotlin.system.exitProcess
 @SpringBootApplication
 class NachbarblickBackendApplication
 
-/** Without arguments: the API. `import [--only areas,population] [--fresh]`: runs the imports and ends. `refine [--area 08136065]`: only refines the places */
+/** Without arguments: the API. `import [--only areas,population] [--fresh]`: runs the imports and ends. `refine [--area 08136065]`: only refines the places. `quality`: shows how complete the data is. `check-steps`: shows what each refining step adds and how often it is right */
 fun main(args: Array<String>) {
     val command = args.firstOrNull()
-    if (command == "import" || command == "refine") {
+    if (command == "import" || command == "refine" || command == "quality" || command == "check-steps") {
         val options = if (command == "import") parseImportOptions(args.drop(1)) else ImportOptions()
         val areas = if (command == "refine") parseRefineAreas(args.drop(1)) else emptySet()
         val context = SpringApplicationBuilder(NachbarblickBackendApplication::class.java).web(WebApplicationType.NONE)
             .properties(IMPORT_LOGGING).run()
-        val ok = context.use { if (command == "refine") refine(it, areas) else runImports(it, options) }
+        val ok = context.use {
+            when (command) {
+                "quality" -> quality(it, save = false)
+                "check-steps" -> checkSteps(it)
+                // The history is about all areas, so not after only some
+                "refine" -> refine(it, areas) && (areas.isNotEmpty() || quality(it, save = true))
+                else -> runImports(it, options)
+            }
+        }
         exitProcess(if (ok) 0 else 1)
     }
     runApplication<NachbarblickBackendApplication>(*args)

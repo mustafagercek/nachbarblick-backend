@@ -54,7 +54,8 @@ class RefineAmenitiesTest {
         assertEquals(listOf("{hauptschule,realschule}"), types("Sulzbergschule", "http://www.wrs-rs-tal.de"))
         assertEquals(listOf("{special_needs}"), types("Schule", "https://foerderschule-aalen.de"))
         assertEquals(emptyList<String>(), types("Wilhelm-Röpke-Schule", "https://wrs-ettlingen.de")) // its initials
-        assertEquals(emptyList<String>(), types("Gustav-Heinemannschule", "https://ghs-pf.de"))
+        assertEquals(emptyList<String>(), types("Wilhelm-Röpkeschule", "https://wrs-ettlingen.de"))
+        assertEquals(emptyList<String>(), types("Walahfrid-Strabo Schule", "https://www.ghs-reichenau.de")) // often outdated
         assertEquals(emptyList<String>(), types("Schule", "https://schule.rs/gymnasium"))
         assertEquals(emptyList<String>(), types("Schule", "https://www.pestalozzi-gms.de", PRIMARY))
         assertEquals(emptyList<String>(), types("Schule", null))
@@ -155,6 +156,14 @@ class RefineAmenitiesTest {
     }
 
     @Test
+    fun `a building gives its address and website, but not its name`() {
+        assertEquals(
+            setOf(Triple(2, DUPLICATE_OF, "1"), Triple(1, ADDRESS, "Weg 1"), Triple(1, WEBSITE, "https://a.de")),
+            merge(school(1, "Uhlandschule"), school(2, "Hauptgebäude", address = "Weg 1", website = "https://a.de"), nested = listOf(1 to 2)).toSet(),
+        )
+    }
+
+    @Test
     fun `the name of the town makes no duplicate, but a better name`() {
         assertEquals(emptyList<Any>(), merge(school(1, "Berufliches Schulzentrum Aalen"), school(2, "Technische Schule Aalen"), nested = listOf(1 to 2)))
         assertEquals(
@@ -173,6 +182,7 @@ class RefineAmenitiesTest {
     fun `runs the steps in order`() {
         val saved = mutableListOf<String>()
         val store = object : RefinementStore {
+            override fun <T> tryOut(work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = throw UnsupportedOperationException()
             override fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T) =
                 work(Places(listOf(school(1, null)), emptyList())) { step, order, found -> saved += "$order ${step.name} ${found.size}" }
         }

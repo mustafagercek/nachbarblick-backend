@@ -52,14 +52,16 @@ class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
     /** The entry with an address counts, that is usually the building. The others fill its gaps */
     private fun merge(all: List<Merged>, parts: List<Merged>): Merged {
         val places = all.map { it.place }
+        val buildings = parts.map { it.place }
         val best = places.firstOrNull { it.address != null && it.name != null } ?: places.first()
         return Merged(
             best.copy(
                 // Rather "Grundschule Ötigheim" than only "Grundschule"
                 name = (listOf(best) + places).firstOrNull { (nameWords(it.name) - COMMON_WORDS).isNotEmpty() }?.name
                     ?: best.name ?: places.firstNotNullOfOrNull { it.name },
-                address = best.address ?: places.firstNotNullOfOrNull { it.address },
-                website = best.website ?: places.firstNotNullOfOrNull { it.website },
+                // Sometimes only the "Hauptgebäude" has them
+                address = best.address ?: (places + buildings).firstNotNullOfOrNull { it.address },
+                website = best.website ?: (places + buildings).firstNotNullOfOrNull { it.website },
                 schoolTypes = places.flatMap { it.schoolTypes }.toSet(),
                 isPrivate = places.firstNotNullOfOrNull { it.isPrivate },
             ),

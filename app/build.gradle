@@ -26,4 +26,6 @@ springBoot {
 
 tasks.named('bootRun') {
     workingDir = rootDir  // compose.yaml and .env are there
+    // For the history of the data quality. -dirty: with changes that are not committed
+    environment 'NACHBARBLICK_COMMIT', providers.exec { commandLine 'git', 'describe', '--always', '--dirty' }.standardOutput.asText.get().trim()
 }

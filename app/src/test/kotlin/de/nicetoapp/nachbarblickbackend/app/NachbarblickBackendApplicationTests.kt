@@ -1,6 +1,9 @@
 package de.nicetoapp.nachbarblickbackend.app
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
+import de.nicetoapp.nachbarblickbackend.domain.model.QualityChange
+import de.nicetoapp.nachbarblickbackend.domain.model.QualityKey
+import de.nicetoapp.nachbarblickbackend.domain.model.QualityValue
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -42,6 +45,14 @@ class NachbarblickBackendApplicationTests {
         for (wrong in listOf(listOf("--area"), listOf("--area", "8136065"), listOf("--area", "Aalen"), listOf("08136065"), listOf("--area", ""))) {
             assertThrows<IllegalArgumentException> { parseRefineAreas(wrong) }
         }
+    }
+
+    @Test
+    fun `describes the data quality`() {
+        fun value(total: Int, filled: Int) = QualityValue(QualityKey("amenities", "bakery", "name"), total, filled)
+        assertEquals("amenities bakery name: 25.0 % -> 50.0 % (2 of 4, before 1 of 4)", describe(QualityChange(value(4, 2), value(4, 1))))
+        assertEquals("amenities bakery name: 50.0 % (2 of 4)", describe(QualityChange(value(4, 2), null)))
+        assertEquals("amenities bakery name: no data (0 of 0)", describe(QualityChange(value(0, 0), null)))
     }
 
     @Test

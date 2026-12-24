@@ -11,6 +11,10 @@ import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
  */
 interface RefinementStep {
     val name: String
+
+    /** False if it knows better than the source, like corrections by hand. Then comparing it with the source makes no sense */
+    val guesses: Boolean get() = true
+
     fun refine(places: RefinablePlaces): List<Refinement>
 }
 
@@ -33,6 +37,9 @@ interface RefinablePlaces {
 }
 
 interface RefinementStore {
+    /** Like [rebuild] for all areas, but afterwards everything is as before */
+    fun <T> tryOut(work: (RefinablePlaces, save: (step: RefinementStep, order: Int, List<Refinement>) -> Unit) -> T): T
+
     /** Deletes the findings in [areas] (empty = everywhere) and lets [work] create them again. All or nothing */
     fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, save: (step: RefinementStep, order: Int, List<Refinement>) -> Unit) -> T): T
 }
