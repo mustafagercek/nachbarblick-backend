@@ -1,5 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.app
 
+import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -28,9 +29,19 @@ class NachbarblickBackendApplicationTests {
     fun `starts, creates all tables and knows the importers`() {
         val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
             .query(Int::class.java).single()
-        assertEquals(20, tables)
+        assertEquals(21, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
         assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
+    }
+
+    @Test
+    fun `reads the areas to refine`() {
+        assertEquals(emptySet<AreaKey>(), parseRefineAreas(emptyList()))
+        assertEquals(setOf(AreaKey("08136065"), AreaKey("08111")), parseRefineAreas(listOf("--area", "08136065,08111")))
+        assertEquals(setOf(AreaKey("08")), parseRefineAreas(listOf("--area=08")))
+        for (wrong in listOf(listOf("--area"), listOf("--area", "8136065"), listOf("--area", "Aalen"), listOf("08136065"), listOf("--area", ""))) {
+            assertThrows<IllegalArgumentException> { parseRefineAreas(wrong) }
+        }
     }
 
     @Test

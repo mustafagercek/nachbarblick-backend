@@ -131,11 +131,12 @@ class OsmAmenitySourceTest {
         assertEquals(LocalDate.of(2026, 12, 22), extract.dataDate)
         assertEquals("08", extract.state?.value)
         assertEquals(1, extract.withoutPosition)
+        val amenities = extract.amenities.sortedBy { it.externalId + it.kind }
         assertEquals(
-            listOf("n1 bakery", "n1 cafe", "n2 doctor", "w1 playground", "r7 school"),
-            extract.amenities.map { "${it.externalId} ${it.kind.name.lowercase()}" },
+            listOf("n1 bakery", "n1 cafe", "n2 doctor", "r7 school", "w1 playground"),
+            amenities.map { "${it.externalId} ${it.kind.name.lowercase()}" },
         )
-        val (bakery, _, doctor, playground, school) = extract.amenities
+        val (bakery, _, doctor, school, playground) = amenities
         assertEquals(listOf("Löwen", "Weg 1a"), listOf(bakery.name, bakery.address))
         assertEquals(listOf(48.0, 10.0), listOf(bakery.location.lat, bakery.location.lon))
         assertEquals(LocalDate.of(2024, 5, 1), bakery.lastEdited)

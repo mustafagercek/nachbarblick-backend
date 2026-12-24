@@ -6,27 +6,13 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class OsmDetailsTest {
-    private fun types(name: String) = schoolDetails(mapOf("name" to name)).types
-
     @Test
-    fun `finds the type of a school`() {
-        assertEquals(setOf(GYMNASIUM), types("Scheffelgymnasium"))
-        assertEquals(setOf(PRIMARY, HAUPTSCHULE), types("Schillerschule Grund- und Werkrealschule"))
-        assertEquals(setOf(PRIMARY, HAUPTSCHULE, REALSCHULE), types("Grund-, Werkreal- und Realschule"))
-        assertEquals(setOf(VOCATIONAL), types("Kaufmännische Schule Aalen"))
-        assertEquals(emptySet<Any>(), types("Schillerschule"))
-        assertEquals(setOf(PRIMARY), schoolDetails(mapOf("name" to "Schillerschule", "isced:level" to "1")).types)
-    }
-
-    @Test
-    fun `private only if there is a sign for it`() {
-        fun isPrivate(vararg tags: Pair<String, String>) = schoolDetails(mapOf(*tags)).isPrivate
-        assertEquals(true, isPrivate("name" to "Freie Waldorfschule Aalen"))
-        assertEquals(true, isPrivate("name" to "Schule", "operator:type" to "private_non_profit"))
-        assertEquals(false, isPrivate("name" to "Schule", "operator" to "Stadt Aalen"))
-        assertEquals(false, isPrivate("name" to "Freie Schule", "operator:type" to "public"))
-        assertEquals(null, isPrivate("name" to "Grundschule Freiburg"))
-        assertEquals(null, isPrivate("name" to "Katholische Grundschule"))
+    fun `only what the tags of a school say`() {
+        fun details(vararg tags: Pair<String, String>) = schoolDetails(mapOf(*tags)).let { it.types to it.isPrivate }
+        assertEquals(setOf(PRIMARY, HAUPTSCHULE) to null, details("school:de" to "Grund- und Hauptschule"))
+        assertEquals(setOf(PRIMARY) to false, details("isced:level" to "1", "operator" to "Stadt Aalen"))
+        assertEquals(emptySet<Any>() to true, details("name" to "Realschule", "operator:type" to "private_non_profit"))
+        assertEquals(emptySet<Any>() to null, details("name" to "Freie Schule"))
     }
 
     @Test

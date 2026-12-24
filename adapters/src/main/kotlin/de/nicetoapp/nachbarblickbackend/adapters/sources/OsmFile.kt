@@ -4,10 +4,12 @@ import crosby.binary.BinaryParser
 import crosby.binary.Osmformat
 import crosby.binary.file.BlockInputStream
 import crosby.binary.file.FileBlockPosition
+import de.nicetoapp.nachbarblickbackend.domain.model.Shape
 import de.nicetoapp.nachbarblickbackend.adapters.util.importLog
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.GeometryFactory
 import org.locationtech.jts.geom.Polygon
+import org.locationtech.jts.io.WKBWriter
 import org.locationtech.jts.operation.polygonize.Polygonizer
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -18,7 +20,11 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.BitSet
 
-internal class OsmPlace(val id: String, val tags: Map<String, String>, val lon: Double, val lat: Double, val lastEdited: LocalDate?)
+/** [area]: its outline, null for a point */
+internal class OsmPlace(
+    val id: String, val tags: Map<String, String>, val lon: Double, val lat: Double, val lastEdited: LocalDate?,
+    val area: Shape? = null,
+)
 
 internal class OsmPlaces(val dataDate: LocalDate?, val places: List<OsmPlace>, val withoutPosition: Int)
 
@@ -47,8 +53,8 @@ internal class OsmFile(private val file: Path) {
         val areas = found.ways.map { it.place to listOf(it.nodes) } +
             found.relations.map { it.place to it.ways.mapNotNull(outlines::get) }
         val located = areas.mapNotNull { (place, lines) ->
-            pointIn(lines.map { line -> line.asSequence().mapNotNull(coordinates::get).toList() })
-                ?.let { OsmPlace(place.id, place.tags, it.x, it.y, place.lastEdited) }
+            locate(lines.map { line -> line.asSequence().mapNotNull(coordinates::get).toList() })
+                ?.let { (point, area) -> OsmPlace(place.id, place.tags, point.x, point.y, place.lastEdited, area) }
         }
         return OsmPlaces(found.dataDate, found.nodes + located, areas.size - located.size)
     }
@@ -64,13 +70,15 @@ internal class OsmFile(private val file: Path) {
     }
 
     /** A point inside the largest area. If the lines do not form an area: the middle of the lines */
-    private fun pointIn(lines: List<List<Coordinate>>): Coordinate? {
+    private fun locate(lines: List<List<Coordinate>>): Pair<Coordinate, Shape?>? {
         val usable = lines.filter { it.size >= 2 }.map { GEOMETRY.createLineString(it.toTypedArray()) }
-        if (usable.isEmpty()) return lines.firstOrNull { it.isNotEmpty() }?.first()
+        if (usable.isEmpty()) return lines.firstOrNull { it.isNotEmpty() }?.first()?.let { it to null }
         val polygons = Polygonizer().apply { usable.forEach(::add) }.polygons.filterIsInstance<Polygon>()
         val point = polygons.maxByOrNull { it.area }?.interiorPoint
             ?: GEOMETRY.createMultiLineString(usable.toTypedArray()).centroid
-        return point.coordinate
+        // norm: the parts come in random order, and every import would look like a change
+        val area = if (polygons.isEmpty()) null else Shape(WKBWriter().write(GEOMETRY.createMultiPolygon(polygons.toTypedArray()).norm()), 4326)
+        return point.coordinate to area
     }
 
     private fun LongArray.distinctSorted(): LongArray {

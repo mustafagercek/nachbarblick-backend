@@ -1,0 +1,131 @@
+package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
+
+import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
+import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
+import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
+import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType.*
+import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
+import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
+import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class RefineAmenitiesTest {
+    private fun school(id: Int, name: String?, vararg types: SchoolType, address: String? = null, isPrivate: Boolean? = null) =
+        RefinableAmenity(id, AmenityKind.SCHOOL, name, address, types.toSet(), isPrivate, municipality = "Aalen")
+
+    private class Places(private val all: List<RefinableAmenity>, private val nested: List<Pair<Int, Int>>) : RefinablePlaces {
+        override fun of(kind: AmenityKind) = all.filter { it.kind == kind }
+        override fun nested(kind: AmenityKind) = nested
+        override fun id(sourceId: String, externalId: String, kind: AmenityKind): Int? = null
+        override fun covers(id: Int) = true
+    }
+
+    private fun RefinementStep.on(vararg places: RefinableAmenity, nested: List<Pair<Int, Int>> = emptyList()) =
+        refine(Places(places.toList(), nested)).map { Triple(it.amenityId, it.field, it.value) }
+
+    private fun merge(vararg places: RefinableAmenity, nested: List<Pair<Int, Int>>) =
+        MergeNested(listOf(AmenityKind.SCHOOL)).on(*places, nested = nested)
+
+    @Test
+    fun `hides what is no regular school`() {
+        val names = listOf(null, "VHS-Zentrum", "Jugendmusikschule", "Tanzschule Beispiel", "Eschachschule", "Konstanzschule", "Schillerschule", "Zeppelinschule und Musikschule")
+        val hidden = HideNoRealSchools().on(*names.mapIndexed { i, name -> school(i, name) }.toTypedArray())
+        assertEquals(listOf(0, 1, 2, 3), hidden.map { it.first })
+    }
+
+    @Test
+    fun `finds the types in the name`() {
+        fun types(name: String, vararg known: SchoolType) = SchoolTypeFromName().on(school(1, name, *known)).filter { it.second == SCHOOL_TYPES }.map { it.third }
+        assertEquals(listOf("{gymnasium}"), types("Scheffelgymnasium"))
+        assertEquals(listOf("{primary,hauptschule}"), types("Schillerschule Grund- und Werkrealschule"))
+        assertEquals(listOf("{primary,hauptschule,realschule}"), types("Grund-, Werkreal- und Realschule"))
+        assertEquals(listOf("{special_needs}"), types("Schule für Hörgeschädigte St. Josef"))
+        assertEquals(emptyList<String>(), types("Schillerschule"))
+        assertEquals(emptyList<String>(), types("Scheffelgymnasium", VOCATIONAL)) // the source knows better
+    }
+
+    @Test
+    fun `private only if the name says so and nothing else is known`() {
+        fun isPrivate(name: String, known: Boolean? = null) = SchoolTypeFromName().on(school(1, name, isPrivate = known)).any { it.second == IS_PRIVATE }
+        assertEquals(listOf(true, false, false, false),
+            listOf(isPrivate("Freie Waldorfschule Aalen"), isPrivate("Freie Schule", known = false), isPrivate("Grundschule Freiburg"), isPrivate("Katholische Grundschule")))
+    }
+
+    @Test
+    fun `building and grounds become one`() {
+        val result = merge(
+            school(1, "Klösterleschule Grundschule", PRIMARY), school(2, "Klösterleschule", address = "Weg 1"), school(3, null),
+            nested = listOf(1 to 2, 1 to 3),
+        )
+        assertEquals(setOf(Triple(1, DUPLICATE_OF, "2"), Triple(3, DUPLICATE_OF, "2"), Triple(2, SCHOOL_TYPES, "{primary}")), result.toSet())
+    }
+
+    @Test
+    fun `several schools stay, the shared grounds go`() {
+        val result = merge(
+            school(1, "Adalbert-Stifter-Realschule Schefold-Gymnasium", REALSCHULE, GYMNASIUM),
+            school(2, "Adalbert-Stifter-Realschule", REALSCHULE), school(3, "Scheffold-Gymnasium", GYMNASIUM),
+            nested = listOf(1 to 2, 1 to 3),
+        )
+        assertEquals(listOf(Triple(1, HIDDEN, "true")), result)
+    }
+
+    @Test
+    fun `a building in grounds in a campus`() {
+        val result = merge(
+            school(1, "Schulzentrum Nord"), school(2, "Goethe-Gymnasium", GYMNASIUM), school(3, "Goethe-Gymnasium Altbau", GYMNASIUM), school(4, "Realschule Nord", REALSCHULE),
+            nested = listOf(2 to 3, 1 to 2, 1 to 3, 1 to 4),
+        )
+        assertEquals(setOf(Triple(3, DUPLICATE_OF, "2"), Triple(1, HIDDEN, "true")), result.toSet())
+    }
+
+    @Test
+    fun `buildings are no schools`() {
+        val nested = listOf(1 to 2, 1 to 3)
+        assertEquals(
+            setOf(Triple(2, DUPLICATE_OF, "1"), Triple(3, DUPLICATE_OF, "1")),
+            merge(school(1, "Waldorfschule", WALDORF), school(2, "Hauptgebäude"), school(3, "Turnhalle"), nested = nested).toSet(),
+        )
+        assertEquals(
+            setOf(Triple(2, DUPLICATE_OF, "1"), Triple(3, DUPLICATE_OF, "1")),
+            merge(school(1, "Freie Waldorfschule", WALDORF), school(2, "Saal"), school(3, "Gewächshaus"), nested = nested).toSet(),
+        )
+        assertEquals(
+            setOf(Triple(1, HIDDEN, "true"), Triple(4, HIDDEN, "true")),
+            merge(school(1, "Schulzentrum"), school(2, "Uhlandschule"), school(3, "Schillerschule"), school(4, "Aula"), nested = nested + (1 to 4)).toSet(),
+        )
+    }
+
+    @Test
+    fun `the name of the town makes no duplicate, but a better name`() {
+        assertEquals(emptyList<Any>(), merge(school(1, "Berufliches Schulzentrum Aalen"), school(2, "Technische Schule Aalen"), nested = listOf(1 to 2)))
+        assertEquals(
+            setOf(Triple(1, DUPLICATE_OF, "2"), Triple(2, NAME, "Grundschule Aalen")),
+            merge(school(1, "Grundschule Aalen", PRIMARY), school(2, "Grundschule", PRIMARY, address = "Weg 1"), nested = listOf(1 to 2)).toSet(),
+        )
+    }
+
+    @Test
+    fun `different schools stay`() {
+        assertEquals(emptyList<Any>(), merge(school(1, "Schiller-Realschule", REALSCHULE), school(2, "Schiller-Gymnasium", GYMNASIUM), nested = listOf(1 to 2)))
+        assertEquals(emptyList<Any>(), merge(school(1, "Grundschule Hardt", PRIMARY), school(2, "Grundschule Rehnenhof", PRIMARY), nested = listOf(1 to 2)))
+    }
+
+    @Test
+    fun `runs the steps in order`() {
+        val saved = mutableListOf<String>()
+        val store = object : RefinementStore {
+            override fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T) =
+                work(Places(listOf(school(1, null)), emptyList())) { step, order, found -> saved += "$order ${step.name} ${found.size}" }
+        }
+        val result = RefineAmenities(listOf(HideNoRealSchools(), SchoolTypeFromName()), store).run()
+        assertEquals(listOf("0 no_real_school 1", "1 school_type_from_name 0"), saved)
+        assertEquals(mapOf(HIDDEN to 1), result.first().findings)
+        assertThrows<IllegalArgumentException> { RefineAmenities(listOf(HideNoRealSchools(), HideNoRealSchools()), store) }
+    }
+}

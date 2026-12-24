@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deletes the development database, creates it again and imports the data.
+# Deletes the development database, creates it again, imports the data and refines the places.
 #
 #   scripts/reset-db.sh                            all importers
 #   scripts/reset-db.sh --only areas,population    only some

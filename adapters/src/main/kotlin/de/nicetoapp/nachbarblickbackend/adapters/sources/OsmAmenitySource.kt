@@ -33,7 +33,8 @@ enum class OsmRegion(internal val path: String, internal val state: StateKey?) {
  * - **Closed places** stay until somebody notices, **new ones** can be missing. Restaurants, small shops and
  *   doctors change most often. "None found" does not mean that there is none.
  * - **Schools and doctors** often lack their type or specialty, see [schoolDetails] and [doctorDetails].
- * - **Duplicates** are possible: a shop drawn once as a point and once as a building.
+ * - **Duplicates** are possible: a shop drawn once as a point and once as a building. For schools and some others
+ *   a refining step merges them, see MergeNested.
  * - **Large areas** like parks are only a point inside. The distance to their edge can be much shorter.
  */
 class OsmAmenitySource(
@@ -49,22 +50,21 @@ class OsmAmenitySource(
             val file = downloads.verified("$baseUrl${region.path}-latest.osm.pbf", folder.resolve("region.osm.pbf"))
             val keys = OSM_AMENITY_KINDS.flatMap { it.tags.toList() }.map { it.first }.toSet()
             val found = OsmFile(file).read(keys) { tags -> OSM_AMENITY_KINDS.any { it.matches(tags) } }
-            return AmenityExtract(found.dataDate, region.state, found.places.flatMap(::toAmenities), found.withoutPosition)
+            val amenities = OSM_AMENITY_KINDS.flatMap { kind -> found.places.filter { kind.matches(it.tags) }.map { toAmenity(it, kind) } }
+            return AmenityExtract(found.dataDate, region.state, amenities, found.withoutPosition)
         } finally {
             folder.deleteRecursively()
         }
     }
 
-    private fun toAmenities(place: OsmPlace) = OSM_AMENITY_KINDS.filter { it.matches(place.tags) }.map { osm ->
-        val kind = osm.kind
-        Amenity(
-            externalId = place.id,
-            kind = kind,
-            name = if (kind.personalNames) null else place.tags["name"] ?: place.tags["brand"],
-            address = place.tags["addr:street"]?.let { listOfNotNull(it, place.tags["addr:housenumber"]).joinToString(" ") },
-            location = GeoPoint(place.lat, place.lon),
-            lastEdited = place.lastEdited,
-            details = osm.details(place.tags),
-        )
-    }
+    private fun toAmenity(place: OsmPlace, osm: OsmAmenityKind) = Amenity(
+        externalId = place.id,
+        kind = osm.kind,
+        name = if (osm.kind.personalNames) null else place.tags["name"] ?: place.tags["brand"],
+        address = place.tags["addr:street"]?.let { listOfNotNull(it, place.tags["addr:housenumber"]).joinToString(" ") },
+        location = GeoPoint(place.lat, place.lon),
+        lastEdited = place.lastEdited,
+        details = osm.details(place.tags),
+        area = place.area,
+    )
 }

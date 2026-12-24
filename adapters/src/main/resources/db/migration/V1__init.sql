@@ -182,8 +182,9 @@ CREATE INDEX IF NOT EXISTS development_plans_municipality_idx  ON development_pl
 CREATE INDEX IF NOT EXISTS development_plans_location_idx      ON development_plans USING gist ((location::geography));
 CREATE INDEX IF NOT EXISTS development_plans_boundary_idx      ON development_plans USING gist ((boundary::geography));
 
--- Places near a home. A new kind of place is a new value in kind, not a new table
-CREATE TABLE IF NOT EXISTS amenities (
+-- Places near a home, as the source delivers them. For the app and for queries use the view amenities.
+-- A new kind of place is a new value in kind, not a new table
+CREATE TABLE IF NOT EXISTS raw_amenities (
     id                integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     external_id       text NOT NULL,
     municipality_key  char(8) NOT NULL REFERENCES municipalities(key),
@@ -191,20 +192,21 @@ CREATE TABLE IF NOT EXISTS amenities (
     name              text,
     address           text,  -- street and house number, often empty
     location          geometry(Point, 4326) NOT NULL,
+    area              geometry(Geometry, 4326),  -- outline, empty if the source only has a point
     last_edited       date,  -- in the source. Old does not mean wrong
     first_seen        timestamptz NOT NULL DEFAULT now(),
     last_seen         timestamptz NOT NULL DEFAULT now(),
     missing_since     timestamptz,
     source_id         text NOT NULL REFERENCES sources(id),
     UNIQUE (source_id, external_id, kind),  -- one place can be a bakery and a cafe
-    CONSTRAINT amenities_no_personal_names CHECK (kind NOT IN ('doctor','dentist','physiotherapist','veterinarian') OR name IS NULL)
+    CONSTRAINT raw_amenities_no_personal_names CHECK (kind NOT IN ('doctor','dentist','physiotherapist','veterinarian') OR name IS NULL)
 );
-CREATE INDEX IF NOT EXISTS amenities_municipality_idx  ON amenities (municipality_key, kind);
-CREATE INDEX IF NOT EXISTS amenities_location_idx      ON amenities USING gist ((location::geography));
+CREATE INDEX IF NOT EXISTS raw_amenities_municipality_idx  ON raw_amenities (municipality_key, kind);
+CREATE INDEX IF NOT EXISTS raw_amenities_location_idx      ON raw_amenities USING gist ((location::geography));
 
 -- Details only charging stations have. Name, address and location are in amenities
-CREATE TABLE IF NOT EXISTS charging_stations (
-    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS raw_charging_stations (
+    amenity_id        integer PRIMARY KEY REFERENCES raw_amenities(id) ON DELETE CASCADE,
     max_power_kw      float8 NOT NULL,  -- strongest single plug
     charging_points   integer NOT NULL CHECK (charging_points > 0),  -- cars that can charge at the same time
     fast_charging     boolean NOT NULL GENERATED ALWAYS AS (max_power_kw > 22) STORED,
@@ -212,24 +214,68 @@ CREATE TABLE IF NOT EXISTS charging_stations (
     operating_since   date  -- the oldest unit
 );
 
-CREATE TABLE IF NOT EXISTS schools (
-    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS raw_schools (
+    amenity_id        integer PRIMARY KEY REFERENCES raw_amenities(id) ON DELETE CASCADE,
     school_types      text[] NOT NULL,  -- e.g. {primary,hauptschule}, {} = unknown
     is_private        boolean  -- empty = unknown
 );
 
-CREATE TABLE IF NOT EXISTS doctors (
-    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS raw_doctors (
+    amenity_id        integer PRIMARY KEY REFERENCES raw_amenities(id) ON DELETE CASCADE,
     specialties       text[] NOT NULL  -- e.g. {general,internal}, {} = unknown
 );
 
-CREATE TABLE IF NOT EXISTS hospitals (
-    amenity_id        integer PRIMARY KEY REFERENCES amenities(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS raw_hospitals (
+    amenity_id        integer PRIMARY KEY REFERENCES raw_amenities(id) ON DELETE CASCADE,
     beds              integer,
     emergency_level   integer CHECK (emergency_level BETWEEN 0 AND 3),  -- 0 = none, 1 = basic, 2 = extended, 3 = comprehensive
     children_emergency_level integer CHECK (children_emergency_level BETWEEN 0 AND 3),
     departments       text[] NOT NULL  -- German names
 );
+
+-- What the refining steps found out about places: rules, corrections by hand, later also models and web searches.
+-- Created again with each run. If several steps say something about the same field, the last step wins
+CREATE TABLE IF NOT EXISTS amenity_refinements (
+    amenity_id        integer NOT NULL REFERENCES raw_amenities(id) ON DELETE CASCADE,
+    field             text NOT NULL,  -- hidden, duplicate_of, name, address, school_types, is_private
+    step_order        integer NOT NULL,
+    step              text NOT NULL,
+    value             text,  -- empty = explicitly nothing, e.g. no duplicate
+    reason            text NOT NULL,
+    confidence        float8 CHECK (confidence BETWEEN 0 AND 1),  -- empty = fixed rule, no guess
+    evidence          text,  -- e.g. a web address
+    PRIMARY KEY (amenity_id, field, step_order)
+);
+
+-- Tables with raw_ hold what the source delivered. The view with the plain name is for the app and for queries.
+-- What the app shows: without duplicates, hidden places and those gone from the source
+CREATE VIEW amenities AS
+SELECT a.id, a.kind,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'name' ORDER BY step_order DESC LIMIT 1), a.name) AS name,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'address' ORDER BY step_order DESC LIMIT 1), a.address) AS address,
+    a.location, a.municipality_key, a.last_edited, a.source_id, a.external_id
+FROM raw_amenities a
+WHERE a.missing_since IS NULL
+    AND coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'hidden' ORDER BY step_order DESC LIMIT 1), 'false') = 'false'
+    AND (SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'duplicate_of' ORDER BY step_order DESC LIMIT 1) IS NULL;
+
+CREATE VIEW schools AS
+SELECT a.*,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'school_types' ORDER BY step_order DESC LIMIT 1)::text[], s.school_types) AS school_types,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'is_private' ORDER BY step_order DESC LIMIT 1)::boolean, s.is_private) AS is_private
+FROM amenities a JOIN raw_schools s ON s.amenity_id = a.id;
+
+-- No step refines these details yet
+CREATE VIEW doctors AS
+SELECT a.*, d.specialties FROM amenities a JOIN raw_doctors d ON d.amenity_id = a.id;
+
+CREATE VIEW hospitals AS
+SELECT a.*, h.beds, h.emergency_level, h.children_emergency_level, h.departments
+FROM amenities a JOIN raw_hospitals h ON h.amenity_id = a.id;
+
+CREATE VIEW charging_stations AS
+SELECT a.*, c.max_power_kw, c.charging_points, c.fast_charging, c.plug_types, c.operating_since
+FROM amenities a JOIN raw_charging_stations c ON c.amenity_id = a.id;
 
 CREATE TABLE IF NOT EXISTS public_transport_stations (
     id                integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -1,0 +1,32 @@
+package de.nicetoapp.nachbarblickbackend.app
+
+import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcRefinementStore
+import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
+import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNested
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.SchoolTypeFromName
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.support.TransactionTemplate
+import java.nio.file.Path
+
+@Configuration
+class RefiningConfiguration {
+    @Bean
+    fun refineAmenities(
+        @Value("\${nachbarblick.corrections-file}") corrections: Path, jdbc: JdbcTemplate, transaction: TransactionTemplate,
+    ) = RefineAmenities(
+        // In this order, later ones win
+        listOf(
+            HideNoRealSchools(),
+            SchoolTypeFromName(),
+            MergeNested(listOf(AmenityKind.SCHOOL, AmenityKind.CHILDCARE, AmenityKind.SENIOR_HOME, AmenityKind.SWIMMING_POOL)),
+            CorrectionsFromFile(corrections),
+        ),
+        JdbcRefinementStore(jdbc, transaction),
+    )
+}

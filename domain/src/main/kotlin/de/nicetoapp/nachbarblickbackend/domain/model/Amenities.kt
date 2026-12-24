@@ -40,6 +40,8 @@ data class Amenity(
     val lastEdited: LocalDate?,
     /** What only this kind has. Null for most */
     val details: AmenityDetails? = null,
+    /** Its outline, null if the source only has a point */
+    val area: Shape? = null,
 ) {
     init {
         require(name == null || !kind.personalNames) { "$kind must not have a name" }

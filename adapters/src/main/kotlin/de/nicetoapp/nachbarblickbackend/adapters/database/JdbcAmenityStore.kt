@@ -12,16 +12,17 @@ import org.postgresql.PGConnection
 import org.springframework.jdbc.core.ConnectionCallback
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.support.TransactionTemplate
+import java.util.HexFormat
 
 class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: TransactionTemplate) : AmenityStore {
 
     override fun count(source: Source): Int = jdbc.queryForObject(
-        "SELECT count(*) FROM amenities WHERE source_id = ? AND missing_since IS NULL", Int::class.java, source.id,
+        "SELECT count(*) FROM raw_amenities WHERE source_id = ? AND missing_since IS NULL", Int::class.java, source.id,
     )!!
 
     override fun save(extract: AmenityExtract, source: Source, fresh: Boolean): ImportResult = transaction.execute {
         importLog.info("  finding the municipality of {} places and saving them", extract.amenities.size)
-        if (fresh) jdbc.update("DELETE FROM amenities WHERE source_id = ?", source.id)
+        if (fresh) jdbc.update("DELETE FROM raw_amenities WHERE source_id = ?", source.id)
         stage(extract.amenities)
         val inside = findMunicipalities(extract.state?.value)
         if (inside == 0) throw SuspiciousImport("No place is in a municipality we know, import areas first")
@@ -34,11 +35,12 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
         jdbc.execute(
             """
             CREATE TEMP TABLE staged (external_id text, kind text, name text, address text,
-                location geometry(Point, 4326), last_edited date) ON COMMIT DROP
+                location geometry(Point, 4326), last_edited date, area geometry) ON COMMIT DROP
             """,
         )
         copy("staged", amenities) {
-            listOf(it.externalId, it.kind.column, it.name, it.address, "SRID=4326;POINT(${it.location.lon} ${it.location.lat})", it.lastEdited)
+            listOf(it.externalId, it.kind.column, it.name, it.address, "SRID=4326;POINT(${it.location.lon} ${it.location.lat})", it.lastEdited,
+                it.area?.let { area -> HexFormat.of().formatHex(area.wkb) })
         }
     }
 
@@ -64,7 +66,9 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
         jdbc.update(
             """
             CREATE TEMP TABLE fetched ON COMMIT DROP AS
-            SELECT DISTINCT ON (s.external_id, s.kind) s.*, m.key AS municipality_key
+            SELECT DISTINCT ON (s.external_id, s.kind) s.external_id, s.kind, s.name, s.address, s.location, s.last_edited, m.key AS municipality_key,
+                -- Some outlines cross themselves
+                ST_CollectionExtract(ST_MakeValid(ST_SetSRID(s.area, 4326)), 3) AS area
             FROM municipalities m JOIN staged s ON ST_Covers(m.boundary, s.location)
             WHERE ?::text IS NULL OR left(m.key, 2) = ?
             ORDER BY s.external_id, s.kind, m.key
@@ -79,18 +83,18 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
     private fun write(amenities: List<Amenity>, source: Source): ImportResult {
         jdbc.update(
             """
-            UPDATE amenities a SET missing_since = now()
+            UPDATE raw_amenities a SET missing_since = now()
             WHERE source_id = ? AND missing_since IS NULL
                 AND NOT EXISTS (SELECT FROM fetched f WHERE f.external_id = a.external_id AND f.kind = a.kind)
             """,
             source.id,
         )
-        val columns = listOf("municipality_key", "name", "address", "location", "last_edited")
+        val columns = listOf("municipality_key", "name", "address", "location", "area", "last_edited")
         jdbc.execute("CREATE TEMP TABLE written (id integer, is_new boolean) ON COMMIT DROP")
         jdbc.update(
             """
             WITH saved AS (
-                INSERT INTO amenities AS old (source_id, external_id, kind, ${columns.joinToString()})
+                INSERT INTO raw_amenities AS old (source_id, external_id, kind, ${columns.joinToString()})
                 SELECT ?, external_id, kind, ${columns.joinToString()} FROM fetched
                 ON CONFLICT (source_id, external_id, kind) DO UPDATE
                 SET ${columns.joinToString { "$it = excluded.$it" }}, last_seen = now(), missing_since = NULL
@@ -109,9 +113,9 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
             FROM (SELECT bool_or(is_new) AS is_new FROM written GROUP BY id) places
             """,
         ) { row, _ -> ImportResult(row.getInt("new"), row.getInt("changed"), 0) }
-        jdbc.update("UPDATE amenities SET last_seen = now() WHERE source_id = ? AND missing_since IS NULL AND last_seen < now()", source.id)
+        jdbc.update("UPDATE raw_amenities SET last_seen = now() WHERE source_id = ? AND missing_since IS NULL AND last_seen < now()", source.id)
         val missing = jdbc.queryForObject(
-            "SELECT count(*) FROM amenities WHERE source_id = ? AND missing_since IS NOT NULL", Int::class.java, source.id,
+            "SELECT count(*) FROM raw_amenities WHERE source_id = ? AND missing_since IS NOT NULL", Int::class.java, source.id,
         )!!
         return saved.copy(missing = missing)
     }
@@ -127,11 +131,11 @@ class JdbcAmenityStore(private val jdbc: JdbcTemplate, private val transaction: 
         jdbc.update(
             """
             WITH saved AS (
-                INSERT INTO $name AS old (amenity_id, ${columns.joinToString()})
+                INSERT INTO raw_$name AS old (amenity_id, ${columns.joinToString()})
                 SELECT a.id, ${columns.joinToString { "s.$it" }}
                 FROM staged_$name s
                     JOIN fetched USING (external_id, kind) -- not those outside our municipalities
-                    JOIN amenities a ON a.source_id = ? AND a.external_id = s.external_id AND a.kind = s.kind
+                    JOIN raw_amenities a ON a.source_id = ? AND a.external_id = s.external_id AND a.kind = s.kind
                 ON CONFLICT (amenity_id) DO UPDATE SET ${columns.joinToString { "$it = excluded.$it" }}
                 WHERE ROW(${columns.joinToString { "old.$it" }}) IS DISTINCT FROM ROW(${columns.joinToString { "excluded.$it" }})
                 RETURNING amenity_id)

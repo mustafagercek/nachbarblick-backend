@@ -6,7 +6,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.DoctorDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.HospitalDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolDetails
 
-/** [columns]: name and type, without amenity_id */
+/** In the database with raw_ in front. [columns]: name and type, without amenity_id */
 internal enum class DetailsTable(vararg val columns: Pair<String, String>) {
     CHARGING_STATIONS("max_power_kw" to "float8", "charging_points" to "integer", "plug_types" to "text[]", "operating_since" to "date"),
     SCHOOLS("school_types" to "text[]", "is_private" to "boolean"),

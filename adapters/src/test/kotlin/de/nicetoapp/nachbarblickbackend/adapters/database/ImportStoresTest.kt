@@ -1,6 +1,11 @@
 package de.nicetoapp.nachbarblickbackend.adapters.database
 
+import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
 import de.nicetoapp.nachbarblickbackend.domain.model.*
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNested
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.SchoolTypeFromName
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -8,6 +13,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 import org.locationtech.jts.io.WKBWriter
 import org.locationtech.jts.io.WKTReader
 import org.springframework.dao.DataAccessException
@@ -18,6 +24,8 @@ import org.springframework.jdbc.support.JdbcTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.LocalDate
 
 class ImportStoresTest {
@@ -165,7 +173,7 @@ class ImportStoresTest {
         assertEquals(ImportResult(3, 0, 0, listOf("1 outside our municipalities left out")), first)
         assertEquals(
             listOf("n1 bakery 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "n1 cafe 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "w1 doctor 08136001 Weg 1 2025-12-31"),
-            jdbc.queryForList("SELECT concat_ws(' ', external_id, kind, municipality_key, name, address, last_edited) FROM amenities ORDER BY 1", String::class.java),
+            jdbc.queryForList("SELECT concat_ws(' ', external_id, kind, municipality_key, name, address, last_edited) FROM raw_amenities ORDER BY 1", String::class.java),
         )
         val second = save(place("n1", AmenityKind.BAKERY, a, name = "Neu"), place("w1", AmenityKind.DOCTOR, b, name = null), state = "08")
         assertEquals(Triple(0, 1, 1), Triple(second.new, second.changed, second.missing))
@@ -181,7 +189,7 @@ class ImportStoresTest {
 
         // Nothing in the state: refused, old data stays. The database refuses names of doctors as well
         assertThrows<SuspiciousImport> { save(place("n1", AmenityKind.BAKERY, a), state = "09", fresh = true) }
-        assertThrows<DataAccessException> { jdbc.update("UPDATE amenities SET name = 'Dr. Erika Beispiel' WHERE kind = 'doctor'") }
+        assertThrows<DataAccessException> { jdbc.update("UPDATE raw_amenities SET name = 'Dr. Erika Beispiel' WHERE kind = 'doctor'") }
         assertEquals(3, store.count(source))
         assertEquals(1, save(place("n5", AmenityKind.PARK, a), fresh = true).new)
         assertEquals(1, store.count(source))
@@ -195,7 +203,7 @@ class ImportStoresTest {
         fun save(details: ChargingDetails, name: String = "A", fresh: Boolean = false) =
             store.save(AmenityExtract(date, null, listOf(Amenity("1", AmenityKind.CHARGING_STATION, name, null, at, null, details)), 0), source, fresh)
                 .let { Triple(it.new, it.changed, it.missing) }
-        fun saved() = jdbc.queryForList("SELECT concat_ws(' ', max_power_kw, charging_points, fast_charging, plug_types, operating_since) FROM charging_stations", String::class.java)
+        fun saved() = jdbc.queryForList("SELECT concat_ws(' ', max_power_kw, charging_points, fast_charging, plug_types, operating_since) FROM raw_charging_stations", String::class.java)
 
         val slow = ChargingDetails(22.0, 2, setOf(PlugType.TYPE_2), null)
         val fast = ChargingDetails(150.0, 4, setOf(PlugType.TYPE_2, PlugType.CCS), date)
@@ -229,11 +237,93 @@ class ImportStoresTest {
 
         assertEquals(Triple(4, 0, 0), save(isPrivate = null))
         assertEquals(Triple(0, 0, 0), save(isPrivate = null))
-        assertEquals("{primary,gymnasium}", row("SELECT concat_ws(' ', school_types, is_private) FROM schools"))
+        assertEquals("{primary,gymnasium}", row("SELECT concat_ws(' ', school_types, is_private) FROM raw_schools"))
         assertEquals(Triple(0, 1, 0), save(isPrivate = true))
-        assertEquals("{primary,gymnasium} t", row("SELECT concat_ws(' ', school_types, is_private) FROM schools"))
-        assertEquals("{}", row("SELECT specialties::text FROM doctors"))
-        assertEquals("300 2 2 Hals-, \"Nasen\"", row("SELECT concat_ws(' ', beds, emergency_level, children_emergency_level, cardinality(departments), departments[2]) FROM hospitals"))
+        assertEquals("{primary,gymnasium} t", row("SELECT concat_ws(' ', school_types, is_private) FROM raw_schools"))
+        assertEquals("{}", row("SELECT specialties::text FROM raw_doctors"))
+        for ((view, id) in listOf("schools" to "1", "doctors" to "2", "hospitals" to "3")) {
+            assertEquals(id, row("SELECT external_id FROM $view"))
+        }
+        assertEquals("300 2 2 Hals-, \"Nasen\"", row("SELECT concat_ws(' ', beds, emergency_level, children_emergency_level, cardinality(departments), departments[2]) FROM raw_hospitals"))
+    }
+
+    @Test
+    fun `refines places and keeps the raw data`(@TempDir folder: Path) {
+        save(areas("A"))
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities LIMIT 1") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        // An outline that crosses itself, OpenStreetMap has such
+        fun outline(size: Double) = with(at) {
+            val points = listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1, -2 to 0, -2 to 1, -1 to -1).joinToString { (x, y) -> "${lon + x * size} ${lat + y * size}" }
+            Shape(WKBWriter().write(WKTReader().read("POLYGON(($points))")), 4326)
+        }
+        fun school(id: String, name: String?, address: String? = null, area: Shape? = null) =
+            Amenity(id, AmenityKind.SCHOOL, name, address, at, null, SchoolDetails(emptySet(), null), area)
+        val store = JdbcAmenityStore(jdbc, transaction)
+        fun import() = store.save(
+            AmenityExtract(
+                date, null,
+                listOf(
+                    school("grounds", "Klösterleschule Grundschule", area = outline(0.001)), school("building", "Klösterleschule", "Weg 1"),
+                    school("nameless", null), school("other", "Rauchbeinschule"),
+                ),
+                0,
+            ),
+            source,
+        ).let { Triple(it.new, it.changed, it.missing) }
+        assertEquals(Triple(4, 0, 0), import())
+
+        val file = folder.resolve("corrections.csv")
+        fun refine(vararg corrections: String) {
+            Files.write(file, listOf("# comment", "source_id,external_id,kind,field,value,reason") + corrections)
+            val steps = listOf(HideNoRealSchools(), SchoolTypeFromName(), MergeNested(listOf(AmenityKind.SCHOOL)), CorrectionsFromFile(file))
+            RefineAmenities(steps, JdbcRefinementStore(jdbc, transaction)).run()
+        }
+        fun schools() = jdbc.queryForList("SELECT concat_ws(' ', external_id, name, address, school_types, is_private) FROM schools ORDER BY 1", String::class.java)
+
+        refine()
+        val refined = listOf("building Klösterleschule Weg 1 {primary}")
+        // "Rauchbeinschule" lies in the same grounds with another name, so the shared entry goes
+        assertEquals(listOf("building Klösterleschule Weg 1 {}", "other Rauchbeinschule {}"), schools())
+
+        jdbc.update("UPDATE raw_amenities SET location = ST_Translate(location, 0.004, 0) WHERE external_id = 'other'")
+        refine()
+        assertEquals(refined + "other Rauchbeinschule {}", schools())
+
+        // The last word has the file. A second run gives the same
+        val corrections = arrayOf("s,other,school,school_types,primary;hauptschule,website", "s,other,school,is_private,false,", "s,nameless,school,hidden,false,exists", "s,nameless,school,name,Neue Schule,sign")
+        repeat(2) { refine(*corrections) }
+        assertEquals(refined + "nameless Neue Schule {}" + "other Rauchbeinschule {primary,hauptschule} f", schools())
+
+        // A mistake in the file changes nothing
+        val error = assertThrows<IllegalArgumentException> { refine("s,other,school,school_types,primry,") }
+        assertEquals(true, error.message!!.contains("entry 1"))
+        assertEquals(3, schools().size)
+        assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM raw_amenities", Int::class.java))
+    }
+
+    @Test
+    fun `refines only one area`(@TempDir folder: Path) {
+        save(areas("A", "B"))
+        val points = jdbc.query("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        val places = points.mapIndexed { i, at -> Amenity("$i", AmenityKind.SCHOOL, "Schule $i", null, at, null, SchoolDetails(emptySet(), null)) }
+        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, places, 0), source)
+        val file = folder.resolve("corrections.csv")
+        fun refine(name: String, vararg areas: String) {
+            Files.write(file, listOf("source_id,external_id,kind,field,value,reason", "s,0,school,name,$name,", "s,1,school,name,$name,"))
+            RefineAmenities(listOf(HideNoRealSchools(), CorrectionsFromFile(file)), JdbcRefinementStore(jdbc, transaction)).run(areas.map(::AreaKey).toSet())
+        }
+        fun names() = jdbc.queryForList("SELECT name FROM schools ORDER BY external_id", String::class.java)
+
+        refine("first")
+        assertEquals(listOf("first", "first"), names())
+        refine("second", "08136001")
+        assertEquals(listOf("first", "second"), names())
+        refine("third", "08136000", "08136001")
+        assertEquals(listOf("third", "third"), names())
+        refine("fourth", "08136")
+        assertEquals(listOf("fourth", "fourth"), names())
+        assertThrows<IllegalArgumentException> { refine("fifth", "08136001", "09") } // nothing there
+        assertEquals(listOf("fourth", "fourth"), names())
     }
 
     @Test

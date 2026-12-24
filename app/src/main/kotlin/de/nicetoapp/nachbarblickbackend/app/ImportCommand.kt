@@ -1,8 +1,11 @@
 package de.nicetoapp.nachbarblickbackend.app
 
+import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportAmenities
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportListener
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportOutcome
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationContext
@@ -31,6 +34,16 @@ internal fun parseImportOptions(args: List<String>): ImportOptions {
     return options
 }
 
+/** `--area 08136065` or several with commas. Without it everywhere */
+internal fun parseRefineAreas(args: List<String>): Set<AreaKey> {
+    if (args.isEmpty()) return emptySet()
+    val keys = if (args.size == 1 && args[0].startsWith("--area=")) args[0].removePrefix("--area=")
+    else args.takeIf { it.size == 2 && it[0] == "--area" }?.get(1)
+    val areas = keys.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    require(areas.isNotEmpty()) { "Usage: refine [--area 08136065,08136088]" }
+    return areas.map(::AreaKey).toSet()
+}
+
 /** Only what matters to the person who waits. Errors of the libraries still show */
 internal val IMPORT_LOGGING = mapOf(
     "spring.main.banner-mode" to "off",
@@ -46,9 +59,29 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
     val log = LoggerFactory.getLogger("import")
     val start = Instant.now()
     val outcomes = context.getBean(RunImports::class.java).run(options.only, options.fresh, ImportLogger(log))
-    val failed = outcomes.filterIsInstance<ImportOutcome.Failed>().map { it.importer }
+    val failed = outcomes.filterIsInstance<ImportOutcome.Failed>().map { it.importer }.toMutableList()
+    val amenityImporters = context.getBeansOfType(ImportAmenities::class.java).values.map { it.name }
+    if (outcomes.any { it is ImportOutcome.Ok && it.importer in amenityImporters } && !refine(context)) failed += "refine"
     if (failed.isEmpty()) log.info("All done in {}", since(start)) else log.error("Done in {}, but failed: {}", since(start), failed.joinToString())
     return failed.isEmpty()
+}
+
+/** Returns false if it failed */
+internal fun refine(context: ApplicationContext, areas: Set<AreaKey> = emptySet()): Boolean {
+    val log = LoggerFactory.getLogger("import")
+    val start = Instant.now()
+    log.info("Refining the places{}", if (areas.isEmpty()) "" else areas.joinToString(prefix = " in ") { it.value })
+    try {
+        for (step in context.getBean(RefineAmenities::class.java).run(areas)) {
+            val findings = step.findings.entries.joinToString { "${it.value} ${it.key.name.lowercase()}" }
+            log.info("  {}: {}", step.step, findings.ifEmpty { "nothing" })
+        }
+        log.info("  done in {}", since(start))
+        return true
+    } catch (error: Exception) {
+        log.error("  FAILED after {}, the old findings stay", since(start), error)
+        return false
+    }
 }
 
 private class ImportLogger(private val log: Logger) : ImportListener {
