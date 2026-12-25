@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.pipelines.energy
 import de.nicetoapp.nachbarblickbackend.domain.model.EnergyProjectType
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.dropTemporary
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.importLog
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.writeCoverage
 import org.springframework.jdbc.core.JdbcTemplate
@@ -42,6 +43,7 @@ private class JdbcEnergyProjectStore<D>(
     override fun save(projects: List<EnergyProject<D>>, source: Source, fresh: Boolean): ImportResult =
         transaction.execute {
             importLog.info("  saving {} projects", projects.size)
+            jdbc.dropTemporary("fetched_projects", "fetched_plants", "differing")
             if (fresh) deleteAll(source)
             stage(projects)
             findChanges(source)

@@ -76,6 +76,8 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.jdbc.support.JdbcTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.DefaultTransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
@@ -196,6 +198,25 @@ class ImportStoresTest {
         assertEquals(listOf(1, 1, 1), listOf(windStore, solar, storage).map { it.count() })
         assertEquals(listOf("s2 solar roof 2.5"), jdbc.queryForList("SELECT concat_ws(' ', p.external_id, type, kind, power_mw) FROM solar_parks s JOIN energy_projects p ON p.id = s.energy_project_id", String::class.java))
         assertEquals(5.0, jdbc.queryForObject("SELECT capacity_mwh FROM battery_storages WHERE missing_since IS NULL", Double::class.java))
+    }
+
+    @Test
+    fun `stores can save several times in one transaction, as in a dry run`() {
+        val nested = TransactionTemplate(transaction.transactionManager!!, DefaultTransactionDefinition(TransactionDefinition.PROPAGATION_NESTED))
+        fun rows() = listOf("municipalities", "population", "energy_projects").map { jdbc.queryForObject("SELECT count(*) FROM $it", Int::class.java) }
+        val a = MunicipalityKey("08136000")
+        transaction.execute { all ->
+            repeat(2) {
+                JdbcAreaStore(jdbc, nested).save(areas("A", "B"), source) { DistrictStatus.ACTIVE }
+                JdbcPopulationStore(jdbc, nested).save(listOf(PopulationCount(a, date, 1)), source)
+                assertThrows<DataAccessException> { JdbcPopulationStore(jdbc, nested).save(listOf(PopulationCount(MunicipalityKey("09999001"), date, 1)), source) }
+                windProjectStore(jdbc, nested).save(listOf(project("w", turbine("1")).copy(municipality = a)), source)
+                solarProjectStore(jdbc, nested).save(emptyList(), source)
+            }
+            assertEquals(listOf(2, 1, 1), rows())
+            all.setRollbackOnly()
+        }
+        assertEquals(listOf(0, 0, 0), rows())
     }
 
     @Test

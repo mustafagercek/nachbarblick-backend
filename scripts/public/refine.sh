@@ -8,6 +8,11 @@
 #   scripts/public/refine.sh 08136065             only the places in Schwäbisch Gmünd. 08136 would be the district, 08 the state
 #   scripts/public/refine.sh schools 08136        both
 #   scripts/public/refine.sh population           only this table. Also: areas, wind_turbines, solar_parks, battery_storages
+#
+# To try out a change first, add --dry-run to any of these. It does the same, shows what would become better or worse with examples,
+# and then takes everything back:
+#
+#   scripts/public/refine.sh schools 08136 --dry-run
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

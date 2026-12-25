@@ -19,3 +19,6 @@ internal fun <T> JdbcTemplate.copy(table: String, rows: List<T>, values: (T) -> 
 /** Null is an empty field without quotes */
 private fun csv(values: List<Any?>) =
     values.joinToString(",", postfix = "\n") { value -> value?.let { "\"${it.toString().replace("\"", "\"\"")}\"" }.orEmpty() }
+
+/** They only disappear at the end of the transaction, and in a dry run everything is in a single one */
+internal fun JdbcTemplate.dropTemporary(vararg tables: String) = execute("DROP TABLE IF EXISTS ${tables.joinToString { "pg_temp.$it" }}")

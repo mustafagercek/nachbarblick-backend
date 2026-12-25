@@ -10,7 +10,7 @@ import kotlin.system.exitProcess
 @SpringBootApplication(scanBasePackages = ["de.nicetoapp.nachbarblickbackend"])
 class NachbarblickBackendApplication
 
-/** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065]`: makes the finished tables from the raw data, downloads nothing. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right. `migrate`: only creates the tables */
+/** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065] [--dry-run]`: makes the finished tables from the raw data, downloads nothing. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right. `migrate`: only creates the tables */
 fun main(args: Array<String>) {
     val command = args.firstOrNull()
     if (command == "import" || command == "refine" || command == "quality" || command == "check-steps" || command == "migrate") {
@@ -19,8 +19,9 @@ fun main(args: Array<String>) {
         // Merging needs all columns, so saving only one would not fit the rest
         require(command != "refine" || target.field == null) { "refine works on whole kinds, e.g. schools. For one column there is check-steps" }
         require(command != "check-steps" || target.tables.isEmpty()) { "check-steps is only for places" }
+        require(command != "check-steps" || !target.dryRun) { "check-steps never keeps anything, leave out --dry-run" }
         val context = SpringApplicationBuilder(NachbarblickBackendApplication::class.java).web(WebApplicationType.NONE)
-            .properties(IMPORT_LOGGING).run()
+            .properties(if (target.dryRun) IMPORT_LOGGING + DRY_RUN_SETTINGS else IMPORT_LOGGING).run()
         val ok = context.use {
             when (command) {
                 "migrate" -> true // Flyway has already run at the start
@@ -28,9 +29,12 @@ fun main(args: Array<String>) {
                 "check-steps" -> checkSteps(it, target)
                 // The history is about all places, so not after only some
                 "refine" -> {
-                    val built = (!target.isAll && target.tables.isEmpty()) || build(it, target.tables)
-                    val refined = !target.hasPlaces || refine(it, target.scope)
-                    built && refined && (!target.isAll || quality(it, save = true))
+                    fun run(): Boolean {
+                        val built = (!target.isAll && target.tables.isEmpty()) || build(it, target.tables, dryRun = target.dryRun)
+                        // All kinds with examples would be too long to read
+                        return (!target.hasPlaces || refine(it, target.scope, examples = target.dryRun && target.scope.kinds.isNotEmpty())) && built
+                    }
+                    if (target.dryRun) tablesAreCurrent(it) && dryRun(it, ::run) else run() && (!target.isAll || quality(it, save = true))
                 }
                 else -> runImports(it, options)
             }

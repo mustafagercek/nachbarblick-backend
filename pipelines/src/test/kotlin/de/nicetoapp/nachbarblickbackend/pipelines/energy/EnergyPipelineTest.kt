@@ -95,7 +95,7 @@ class EnergyPipelineTest {
         )
         assertEquals(mapOf("ok" to true, "sea" to false), saved!!.single().plants.associate { it.externalId to (it.location != null) })
         assertEquals(listOf("unknown", "sea"), result.issues.map { it.externalId })
-        assertEquals(listOf("1 projects with 2 plants", "7 without municipality left out"), result.notes)
+        assertEquals(listOf("1 too small, left out", "1 projects with 2 plants", "7 without municipality left out"), result.notes)
     }
 
     @Test

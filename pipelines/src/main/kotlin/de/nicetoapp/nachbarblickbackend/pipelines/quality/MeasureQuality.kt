@@ -9,4 +9,14 @@ class MeasureQuality(private val meter: QualityMeter, private val history: Quali
         if (save) changes.filter { it.isChange }.map { it.now }.takeIf { it.isNotEmpty() }?.let(history::add)
         return changes
     }
+
+    fun measure(): List<QualityValue> = meter.measure()
+
+    /** What is different now from [before], without the history */
+    fun changesSince(before: List<QualityValue>): List<QualityChange> {
+        val old = before.associateBy { it.key }
+        val now = meter.measure()
+        val gone = (old.keys - now.map { it.key }.toSet()).map { QualityValue(it, 0, 0) }
+        return (now + gone).map { QualityChange(it, old[it.key]) }.filter { it.isChange }
+    }
 }

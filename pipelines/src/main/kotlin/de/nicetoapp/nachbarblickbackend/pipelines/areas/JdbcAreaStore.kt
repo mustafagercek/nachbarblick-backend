@@ -5,6 +5,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.DistrictStatus
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Shape
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.dropTemporary
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.importLog
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.support.TransactionTemplate
@@ -17,6 +18,7 @@ class JdbcAreaStore(private val jdbc: JdbcTemplate, private val transaction: Tra
     override fun save(areas: Areas, source: Source, initialStatus: (DistrictKey) -> DistrictStatus): ImportResult =
         transaction.execute {
             importLog.info("  saving {} districts and {} municipalities", areas.districts.size, areas.municipalities.size)
+            jdbc.dropTemporary("fetched_districts", "fetched_municipalities")
             // First everything into temporary tables, then compare in one go
             stage(
                 "districts", "name, state, district_type, status, area_km2", AREA_SHAPES,

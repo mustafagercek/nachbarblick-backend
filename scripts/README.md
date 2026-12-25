@@ -16,16 +16,17 @@ sources --raw/import.sh--> schema raw --public/refine.sh--> schema public --> ap
 | `raw/reimport.sh` | downloads single data sets from scratch and refines them | yes | only these |
 | **`public/`** | **the finished tables, made from `raw`** | | |
 | `public/refine.sh` | fills the finished tables | no | nothing |
+| `public/refine.sh … --dry-run` | shows what would change and get better or worse, keeps nothing | no | nothing |
 | `public/clear.sh` | empties them, the columns stay | no | finished data |
 | `public/recreate.sh` | creates them again with the columns from the SQL files | no | finished data |
-| `public/check-steps.sh` | tries out the refining steps, saves nothing | no | nothing |
+| `public/check-steps.sh` | tries out the refining steps of places, also for a single column, saves nothing | no | nothing |
 | `public/quality.sh` | shows how complete the data is | no | nothing |
 
 ## What to run after a change
 
 | Changed | Run |
 |---|---|
-| a refining rule or `data/amenity-corrections.csv` | `public/refine.sh` |
+| a pipeline step, a refining rule or `data/amenity-corrections.csv` | `public/refine.sh --dry-run`, then `public/refine.sh` |
 | `R__refined.sql` (places: `intake_` tables and views) | `public/refine.sh` |
 | `V1__init.sql`, tables in `public` | `public/recreate.sh`, then `public/refine.sh` |
 | `V1__init.sql`, tables in `raw` | `db/reset.sh`, then `public/refine.sh` |

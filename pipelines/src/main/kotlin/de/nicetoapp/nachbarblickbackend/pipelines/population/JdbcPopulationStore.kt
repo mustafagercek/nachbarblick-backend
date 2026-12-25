@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.pipelines.population
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.dropTemporary
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.importLog
 import org.postgresql.PGConnection
 import org.springframework.jdbc.core.ConnectionCallback
@@ -20,6 +21,7 @@ class JdbcPopulationStore(
 
     override fun save(counts: List<PopulationCount>, source: Source, fresh: Boolean): ImportResult = transaction.execute {
         importLog.info("  saving {} numbers", counts.size)
+        jdbc.dropTemporary("fetched")
         if (fresh) jdbc.update("DELETE FROM population WHERE source_id = ?", source.id)
         jdbc.execute("CREATE TEMP TABLE fetched (municipality_key char(8), date date, total integer) ON COMMIT DROP")
         // Almost 200,000 rows: COPY is much faster than INSERT

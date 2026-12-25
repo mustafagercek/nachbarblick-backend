@@ -18,15 +18,21 @@ import de.nicetoapp.nachbarblickbackend.pipelines.shared.BuildTables
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Pipeline
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RunImports
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
+import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 
@@ -45,6 +51,9 @@ class NachbarblickBackendApplicationTests {
 
     @Autowired
     lateinit var pipelines: List<Pipeline>
+
+    @Autowired
+    lateinit var context: ApplicationContext
 
     @Test
     fun `starts, creates all tables and knows the importers`() {
@@ -65,6 +74,25 @@ class NachbarblickBackendApplicationTests {
     }
 
     @Test
+    fun `a dry run shows the change and keeps nothing`() {
+        fun districts() = jdbc.sql("SELECT count(*) FROM districts").query(Int::class.java).single()
+        val transaction = context.getBean(TransactionTemplate::class.java)
+        assertTrue(tablesAreCurrent(context))
+        val ok = dryRun(context) {
+            transaction.execute {
+                jdbc.sql("INSERT INTO sources VALUES ('s', 's', 's', 's', 's')").update()
+                jdbc.sql("INSERT INTO districts (key, name, state, source_id) VALUES ('08136', 'A', 'BW', 's')").update()
+            }
+            assertThrows<DataAccessException> { transaction.execute { jdbc.sql("INSERT INTO districts (key) VALUES ('x')").update() } }
+            districts() == 1
+        }
+        assertTrue(ok)
+        assertEquals(0, districts())
+        assertEquals(TransactionDefinition.PROPAGATION_REQUIRED, transaction.propagationBehavior)
+        assertFalse(dryRun(context) { error("broken") })
+    }
+
+    @Test
     fun `reads what to refine`() {
         fun scope(vararg args: String) = parseRefineTarget(args.toList()).scope
         assertEquals(RefineTarget(), parseRefineTarget(emptyList()))
@@ -73,6 +101,7 @@ class NachbarblickBackendApplicationTests {
         assertEquals(RefineTarget(RefineScope(kinds = setOf(AmenityKind.SCHOOL)), RefinedField.SCHOOL_TYPES), parseRefineTarget(listOf("schools.school_types")))
         assertEquals(RefineTarget(tables = setOf("areas", "population")), parseRefineTarget(listOf("areas", "population")))
         assertEquals(listOf(true to true, false to false, false to true), listOf(emptyList(), listOf("areas"), listOf("schools")).map { parseRefineTarget(it) }.map { it.isAll to it.hasPlaces })
+        assertEquals(parseRefineTarget(listOf("schools", "08")).copy(dryRun = true), parseRefineTarget(listOf("schools", "--dry-run", "08")))
         for (wrong in listOf(listOf("areas", "08"), listOf("8136065"), listOf("Aalen"), listOf("schools.typo"), listOf("schools.name", "bakery"), listOf("--area", "08136"))) {
             assertThrows<IllegalArgumentException> { parseRefineTarget(wrong) }
         }

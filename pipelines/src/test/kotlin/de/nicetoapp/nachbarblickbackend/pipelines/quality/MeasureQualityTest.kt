@@ -27,6 +27,18 @@ class MeasureQualityTest {
     }
 
     @Test
+    fun `finds what changed during a run, also if all rows are gone`() {
+        val history = object : QualityHistory {
+            override fun latest() = error("not needed")
+            override fun add(values: List<QualityValue>) = error("not needed")
+        }
+        val quality = MeasureQuality(object : QualityMeter { override fun measure() = listOf(QualityValue(type, 10, 6)) }, history)
+        assertEquals(emptyList<QualityChange>(), quality.changesSince(listOf(QualityValue(type, 10, 6))))
+        val changes = quality.changesSince(listOf(QualityValue(type, 10, 5), QualityValue(name, 10, 10)))
+        assertEquals(listOf(6 to false, 0 to true), changes.map { it.now.filled to it.isWorse })
+    }
+
+    @Test
     fun `worse is only a clearly lower share`() {
         fun isWorse(before: QualityValue?, now: QualityValue) = QualityChange(now, before).isWorse
         assertEquals(

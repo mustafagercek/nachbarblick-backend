@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationContext
 import java.time.Duration
 import java.time.Instant
+import kotlin.random.Random
 
 private const val USAGE = "Usage: import [--only areas,population,wind_turbines,solar_parks,battery_storages,amenities,charging_stations,hospitals] [--fresh] [--raw-only]"
 
@@ -43,17 +44,19 @@ internal fun parseImportOptions(args: List<String>): ImportOptions {
 /** The finished tables that are made without an assembly line */
 internal val BUILT_TABLES = setOf("areas", "population", "wind_turbines", "solar_parks", "battery_storages")
 
-/** [field]: only the methods for this column, then there is exactly one kind. [tables]: of [BUILT_TABLES] */
-internal data class RefineTarget(val scope: RefineScope = RefineScope(), val field: RefinedField? = null, val tables: Set<String> = emptySet()) {
+/** [field]: only the methods for this column, then there is exactly one kind. [tables]: of [BUILT_TABLES]. [dryRun]: show what would change, keep nothing */
+internal data class RefineTarget(
+    val scope: RefineScope = RefineScope(), val field: RefinedField? = null, val tables: Set<String> = emptySet(), val dryRun: Boolean = false,
+) {
     val isAll get() = scope.isAll && tables.isEmpty()
 
     /** False if only [tables] were asked for */
     val hasPlaces get() = isAll || !scope.isAll
 }
 
-/** In any order: areas like 08136065, kinds like `schools` or `bakery`, one column like `schools.school_types`, or tables like `population`. Nothing = everything */
+/** In any order: areas like 08136065, kinds like `schools` or `bakery`, one column like `schools.school_types`, or tables like `population`. Nothing = everything. `--dry-run`: keep nothing */
 internal fun parseRefineTarget(args: List<String>): RefineTarget {
-    val (areas, words) = args.partition { arg -> arg.all { it.isDigit() } }
+    val (areas, words) = (args - DRY_RUN).partition { arg -> arg.all { it.isDigit() } }
     val (tables, names) = words.partition { it in BUILT_TABLES }
     require(tables.isEmpty() || areas.isEmpty()) { "${tables.joinToString()}: only for all of Germany" }
     val columns = names.filter { '.' in it }
@@ -67,8 +70,10 @@ internal fun parseRefineTarget(args: List<String>): RefineTarget {
     val field = columns.singleOrNull()?.substringAfter('.')?.let { column ->
         requireNotNull(RefinedField.entries.find { it.name.lowercase() == column }) { "Unknown column: $column" }
     }
-    return RefineTarget(RefineScope(areas.map(::AreaKey).toSet(), kinds.toSet()), field, tables.toSet())
+    return RefineTarget(RefineScope(areas.map(::AreaKey).toSet(), kinds.toSet()), field, tables.toSet(), dryRun = DRY_RUN in args)
 }
+
+private const val DRY_RUN = "--dry-run"
 
 /** Only what matters to the person who waits. Errors of the libraries still show */
 internal val IMPORT_LOGGING = mapOf(
@@ -100,25 +105,25 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
 }
 
 /** Makes the finished tables for areas, population and energy from the raw data. [tables]: empty = all. Returns false if at least one failed */
-internal fun build(context: ApplicationContext, tables: Set<String> = emptySet(), fresh: Boolean = false): Boolean {
+internal fun build(context: ApplicationContext, tables: Set<String> = emptySet(), fresh: Boolean = false, dryRun: Boolean = false): Boolean {
     val log = LoggerFactory.getLogger("import")
     log.info("Building {} from the raw data", tables.joinToString().ifEmpty { "areas, population and energy" })
     return try {
-        context.getBean(BuildTables::class.java).run(tables, fresh, ImportLogger(log)).none { it is ImportOutcome.Failed }
+        context.getBean(BuildTables::class.java).run(tables, fresh, ImportLogger(log, examples = dryRun)).none { it is ImportOutcome.Failed }
     } catch (error: IllegalArgumentException) {
         log.error("  {}", error.message)
         false
     }
 }
 
-/** Returns false if it failed */
-internal fun refine(context: ApplicationContext, scope: RefineScope = RefineScope()): Boolean {
+/** [examples]: also show some findings of each step. Returns false if it failed */
+internal fun refine(context: ApplicationContext, scope: RefineScope = RefineScope(), examples: Boolean = false): Boolean {
     val log = LoggerFactory.getLogger("import")
     val start = Instant.now()
     val what = scope.kinds.joinToString { it.name.lowercase() }.ifEmpty { "the places" }
     log.info("Refining {}{}", what, if (scope.areas.isEmpty()) "" else scope.areas.joinToString(prefix = " in ") { it.value })
     try {
-        val tables = context.getBean(RefineAmenities::class.java).run(scope, RefiningLogger(examples = false) { log.info("  {}", it) })
+        val tables = context.getBean(RefineAmenities::class.java).run(scope, RefiningLogger(examples) { log.info("  {}", it) })
         advice(tables, all = scope.isAll).forEach { log.info("  {}", it) }
         log.info("  done in {}", since(start))
         return true
@@ -128,7 +133,8 @@ internal fun refine(context: ApplicationContext, scope: RefineScope = RefineScop
     }
 }
 
-private class ImportLogger(private val log: Logger) : ImportListener {
+/** [examples]: show some issues, because a dry run does not keep them in import_issues */
+private class ImportLogger(private val log: Logger, private val examples: Boolean = false) : ImportListener {
     private var start = Instant.now()
 
     override fun started(importer: String, number: Int, total: Int) {
@@ -141,7 +147,8 @@ private class ImportLogger(private val log: Logger) : ImportListener {
             is ImportOutcome.Ok -> with(outcome.result) {
                 log.info("  done in {}: {} new, {} changed, {} missing", since(start), new, changed, missing)
                 notes.forEach { log.info("  {}", it) }
-                if (issues.isNotEmpty()) log.info("  {} issues, see table import_issues", issues.size)
+                if (issues.isNotEmpty()) log.info(if (examples) "  {} issues, for example:" else "  {} issues, see table import_issues", issues.size)
+                if (examples) issues.shuffled(Random(1)).take(5).forEach { log.info("    {}: {}", it.externalId, it.reason) }
             }
             is ImportOutcome.Failed -> log.failed("the old data stays", start, outcome.error)
         }
