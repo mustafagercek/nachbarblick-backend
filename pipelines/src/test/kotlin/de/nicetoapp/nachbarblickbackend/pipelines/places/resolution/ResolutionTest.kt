@@ -2,12 +2,15 @@ package de.nicetoapp.nachbarblickbackend.pipelines.places.resolution
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType.*
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinableAmenity
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField.*
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Resolve
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.Resolve
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.pipelines.places.on
 import de.nicetoapp.nachbarblickbackend.pipelines.places.place
 import de.nicetoapp.nachbarblickbackend.pipelines.places.school
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.HideSchoolBuildings
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.MergeNearby
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.MergeNested
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

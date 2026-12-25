@@ -1,17 +1,17 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.database
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinableAmenity
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinablePlaces
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefineScope
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Refinement
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinementRun
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinementStore
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Stage
-import de.nicetoapp.nachbarblickbackend.pipelines.places.ValueType
-import de.nicetoapp.nachbarblickbackend.pipelines.places.details
-import de.nicetoapp.nachbarblickbackend.pipelines.places.itemsOf
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinablePlaces
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinementRun
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinementStore
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Refinement
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Stage
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.ValueType
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.details
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.itemsOf
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.support.TransactionTemplate
 

@@ -1,11 +1,11 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.measurement
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinableAmenity
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField.DUPLICATE_OF
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Refinement
-import de.nicetoapp.nachbarblickbackend.pipelines.places.columns
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField.DUPLICATE_OF
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Refinement
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.columns
 
 internal fun count(kind: AmenityKind, places: List<RefinableAmenity>) = PlaceCount(places.size, kind.columns.associateWith { field -> places.count { it[field] != null } })
 

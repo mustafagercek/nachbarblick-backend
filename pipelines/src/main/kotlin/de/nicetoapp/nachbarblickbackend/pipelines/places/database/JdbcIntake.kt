@@ -1,7 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.database
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.pipelines.places.AmenitySource
+import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.AmenitySource
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.JdbcRawStore
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.JdbcSourceStore
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.importLog

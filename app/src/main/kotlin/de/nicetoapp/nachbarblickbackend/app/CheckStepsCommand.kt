@@ -1,6 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.app
 
-import de.nicetoapp.nachbarblickbackend.pipelines.places.CheckSteps
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.CheckSteps
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationContext
 

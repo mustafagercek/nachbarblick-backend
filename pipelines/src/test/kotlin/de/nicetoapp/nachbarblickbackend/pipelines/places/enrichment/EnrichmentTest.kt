@@ -2,10 +2,13 @@ package de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment
 
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType.*
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Enrich
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.Enrich
 import de.nicetoapp.nachbarblickbackend.pipelines.places.on
 import de.nicetoapp.nachbarblickbackend.pipelines.places.school
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolIsPrivateFromName
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolTypeFromName
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolTypeFromWebAddress
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

@@ -3,7 +3,7 @@ package de.nicetoapp.nachbarblickbackend.pipelines.places.database
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.domain.model.StateKey
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Amenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Amenity
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.SuspiciousImport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.copy
 import org.springframework.jdbc.core.JdbcTemplate

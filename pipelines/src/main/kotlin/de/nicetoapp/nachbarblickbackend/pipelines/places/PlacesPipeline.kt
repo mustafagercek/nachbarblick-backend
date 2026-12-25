@@ -1,16 +1,14 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.pipelines.places.cleaning.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.AssemblyLine
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.CheckSteps
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinementPlan
 import de.nicetoapp.nachbarblickbackend.pipelines.places.database.JdbcIntake
 import de.nicetoapp.nachbarblickbackend.pipelines.places.database.JdbcRefinementStore
-import de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment.SchoolIsPrivateFromName
-import de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment.SchoolTypeFromName
-import de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment.SchoolTypeFromWebAddress
-import de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment.WhatTheSourceSays
-import de.nicetoapp.nachbarblickbackend.pipelines.places.resolution.HideSchoolBuildings
-import de.nicetoapp.nachbarblickbackend.pipelines.places.resolution.MergeNearby
-import de.nicetoapp.nachbarblickbackend.pipelines.places.resolution.MergeNested
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.AmenitySource
 import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.CHARGING_REGISTER
 import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.ChargingStationSource
 import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.CorrectionsFromFile
@@ -19,6 +17,14 @@ import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.HospitalSource
 import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.OSM
 import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.OsmAmenitySource
 import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.OsmRegion
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.cleaning.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolIsPrivateFromName
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolTypeFromName
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolTypeFromWebAddress
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.WhatTheSourceSays
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.HideSchoolBuildings
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.MergeNearby
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.MergeNested
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.JdbcRawStore

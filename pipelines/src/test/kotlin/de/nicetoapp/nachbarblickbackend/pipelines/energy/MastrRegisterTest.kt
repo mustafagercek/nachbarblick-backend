@@ -2,7 +2,12 @@ package de.nicetoapp.nachbarblickbackend.pipelines.energy
 
 import com.sun.net.httpserver.HttpServer
 import de.nicetoapp.nachbarblickbackend.domain.model.SolarKind
-import de.nicetoapp.nachbarblickbackend.pipelines.energy.RegisteredPlant.Phase
+import de.nicetoapp.nachbarblickbackend.pipelines.energy.model.RegisteredPlant.Phase
+import de.nicetoapp.nachbarblickbackend.pipelines.energy.model.SolarDetails
+import de.nicetoapp.nachbarblickbackend.pipelines.energy.sources.MastrBatteryStorages
+import de.nicetoapp.nachbarblickbackend.pipelines.energy.sources.MastrRegister
+import de.nicetoapp.nachbarblickbackend.pipelines.energy.sources.MastrSolarParks
+import de.nicetoapp.nachbarblickbackend.pipelines.energy.sources.MastrWindTurbines
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.fetchAll
 import org.junit.jupiter.api.AfterEach

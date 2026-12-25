@@ -1,9 +1,9 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.measurement
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Stage
-import de.nicetoapp.nachbarblickbackend.pipelines.places.columns
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Stage
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.columns
 
 /** How many visible places there are, and how many of them have a value in each column */
 data class PlaceCount(val total: Int, val filled: Map<RefinedField, Int>) {

@@ -1,14 +1,14 @@
 package de.nicetoapp.nachbarblickbackend.app
 
-import de.nicetoapp.nachbarblickbackend.pipelines.places.LineOverview
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Stage
-import de.nicetoapp.nachbarblickbackend.pipelines.places.columns
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.LineOverview
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.Agreement
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.PlaceCount
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.StepCheck
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.TableResult
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.uselessSteps
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Stage
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.columns
 import java.util.Locale
 import kotlin.math.abs
 

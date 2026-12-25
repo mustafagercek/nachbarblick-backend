@@ -1,12 +1,19 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField.*
-import de.nicetoapp.nachbarblickbackend.pipelines.places.cleaning.HideNoRealSchools
-import de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment.SchoolTypeFromName
-import de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment.SchoolTypeFromWebAddress
-import de.nicetoapp.nachbarblickbackend.pipelines.places.enrichment.WhatTheSourceSays
-import de.nicetoapp.nachbarblickbackend.pipelines.places.resolution.HideSchoolBuildings
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.AssemblyLine
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.Enrich
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.EnrichmentMethod
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinementPlan
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Refinement
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.cleaning.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolTypeFromName
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolTypeFromWebAddress
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.WhatTheSourceSays
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.HideSchoolBuildings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows

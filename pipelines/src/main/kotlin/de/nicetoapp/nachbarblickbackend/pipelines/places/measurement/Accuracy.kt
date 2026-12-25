@@ -1,11 +1,11 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.measurement
 
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinableAmenity
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinablePlaces
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Refinement
-import de.nicetoapp.nachbarblickbackend.pipelines.places.details
-import de.nicetoapp.nachbarblickbackend.pipelines.places.itemsOf
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinablePlaces
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Refinement
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.details
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.itemsOf
 
 /** How often a step gives the same answer as the [source] */
 internal fun compare(findings: List<Refinement>, source: Map<Int, RefinableAmenity>, fields: List<RefinedField>): Map<RefinedField, Agreement> =

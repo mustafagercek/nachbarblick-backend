@@ -5,7 +5,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind.CHARGING_STATIO
 import de.nicetoapp.nachbarblickbackend.domain.model.ChargingDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.GeoPoint
 import de.nicetoapp.nachbarblickbackend.domain.model.PlugType.*
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Amenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Amenity
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.fetchAll
 import org.junit.jupiter.api.AfterEach

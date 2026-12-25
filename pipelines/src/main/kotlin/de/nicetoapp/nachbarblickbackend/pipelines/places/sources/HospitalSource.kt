@@ -4,8 +4,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.GeoPoint
 import de.nicetoapp.nachbarblickbackend.domain.model.HospitalDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Amenity
-import de.nicetoapp.nachbarblickbackend.pipelines.places.AmenitySource
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Amenity
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RawExtract
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RawRecord

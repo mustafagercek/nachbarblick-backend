@@ -1,11 +1,11 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.sources
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.pipelines.places.CorrectionSource
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinablePlaces
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Refinement
-import de.nicetoapp.nachbarblickbackend.pipelines.places.columns
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.CorrectionSource
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinablePlaces
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Refinement
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.columns
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.importLog
 import org.apache.commons.csv.CSVFormat
 import java.nio.file.Files

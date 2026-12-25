@@ -2,7 +2,16 @@ package de.nicetoapp.nachbarblickbackend.pipelines.places
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinablePlaces
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinementRun
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinementStep
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinementStore
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Refinement
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Stage
 
 fun place(id: Int, kind: AmenityKind, vararg values: Pair<RefinedField, String?>, municipality: String = "") =
     values.fold(RefinableAmenity(id, kind, emptyMap(), municipality)) { place, (field, value) -> place.with(field, value) }

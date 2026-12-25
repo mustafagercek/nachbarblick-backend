@@ -1,7 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.shared
 
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Amenity
-import de.nicetoapp.nachbarblickbackend.pipelines.places.AmenitySource
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Amenity
+import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.AmenitySource
 import java.time.LocalDate
 
 /** Downloads and interprets in one go */

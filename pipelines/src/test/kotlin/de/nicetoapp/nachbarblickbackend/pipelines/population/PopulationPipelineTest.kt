@@ -1,9 +1,16 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.population
 
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
-import de.nicetoapp.nachbarblickbackend.pipelines.areas.DestatisChanges
-import de.nicetoapp.nachbarblickbackend.pipelines.areas.MunicipalityChange
-import de.nicetoapp.nachbarblickbackend.pipelines.areas.changeRecords
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.DestatisChanges
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.MunicipalityChange
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.changeRecords
+import de.nicetoapp.nachbarblickbackend.pipelines.population.database.PopulationStore
+import de.nicetoapp.nachbarblickbackend.pipelines.population.model.PopulationCount
+import de.nicetoapp.nachbarblickbackend.pipelines.population.model.PopulationYear
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.AddFormerMunicipalities
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.CountPerYear
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.LeaveOutFormerMunicipalities
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.PopulationHistory
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.FakeRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport

@@ -1,8 +1,18 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.population
 
-import de.nicetoapp.nachbarblickbackend.pipelines.areas.DESTATIS_CHANGES
-import de.nicetoapp.nachbarblickbackend.pipelines.areas.DestatisChanges
-import de.nicetoapp.nachbarblickbackend.pipelines.areas.MunicipalityChange
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.DESTATIS_CHANGES
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.DestatisChanges
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.MunicipalityChange
+import de.nicetoapp.nachbarblickbackend.pipelines.population.database.JdbcPopulationStore
+import de.nicetoapp.nachbarblickbackend.pipelines.population.database.PopulationStore
+import de.nicetoapp.nachbarblickbackend.pipelines.population.model.PopulationYear
+import de.nicetoapp.nachbarblickbackend.pipelines.population.sources.Vg250Population
+import de.nicetoapp.nachbarblickbackend.pipelines.population.sources.Vg250PopulationSource
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.AddFormerMunicipalities
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.CompleteYears
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.CountPerYear
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.LeaveOutFormerMunicipalities
+import de.nicetoapp.nachbarblickbackend.pipelines.population.steps.PopulationHistory
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Interpreter

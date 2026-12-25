@@ -3,9 +3,9 @@ package de.nicetoapp.nachbarblickbackend.app
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.pipelines.places.PLACES
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefineAmenities
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefineScope
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.BuildTables
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportListener
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportOutcome

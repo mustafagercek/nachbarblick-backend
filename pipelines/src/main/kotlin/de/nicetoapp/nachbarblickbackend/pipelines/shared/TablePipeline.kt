@@ -1,7 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.shared
 
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
-import de.nicetoapp.nachbarblickbackend.pipelines.places.AssemblyLine
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.AssemblyLine
 import kotlin.time.measureTimedValue
 
 /**

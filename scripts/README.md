@@ -41,8 +41,18 @@ sources --raw/import.sh--> schema raw --public/refine.sh--> schema public --> ap
 | `pipelines/` | everything from the sources to the finished tables, and the SQL files of the tables |
 | `app/` | starts everything: the API and the commands behind these scripts |
 
-`domain` does not know `pipelines`. In `pipelines/` each data set has one folder with everything in it. Start with the file that ends in `Pipeline.kt`,
-it shows the whole way.
+`domain` does not know `pipelines`. In `pipelines/` each data set has one folder with everything in it. At its top is only the file that
+ends in `Pipeline.kt`, it shows the whole way. Below it:
+
+| Folder | What is in it |
+|---|---|
+| `sources/` | downloads into the schema `raw`, and what the raw rows mean |
+| `steps/` | what the pipeline does with the data, and its checks. For places by kind: `cleaning/`, `enrichment/`, `resolution/` |
+| `model/` | the data that goes from step to step |
+| `database/` | saves the finished tables |
+| `assembly/`, `measurement/` | only for places: how their assembly lines work, and how good each step is |
+
+The data sets:
 
 | Folder | Start with | Fills |
 |---|---|---|

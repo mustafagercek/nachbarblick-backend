@@ -1,8 +1,9 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.cleaning
 
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Clean
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.Clean
 import de.nicetoapp.nachbarblickbackend.pipelines.places.on
 import de.nicetoapp.nachbarblickbackend.pipelines.places.school
+import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.cleaning.HideNoRealSchools
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

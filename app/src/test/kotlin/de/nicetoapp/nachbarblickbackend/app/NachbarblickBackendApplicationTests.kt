@@ -2,15 +2,15 @@ package de.nicetoapp.nachbarblickbackend.app
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
-import de.nicetoapp.nachbarblickbackend.pipelines.places.LineOverview
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefineScope
-import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
-import de.nicetoapp.nachbarblickbackend.pipelines.places.Stage
-import de.nicetoapp.nachbarblickbackend.pipelines.places.StationOverview
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.LineOverview
+import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.StationOverview
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.Agreement
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.PlaceCount
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.StepCheck
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.TableResult
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Stage
 import de.nicetoapp.nachbarblickbackend.pipelines.quality.QualityChange
 import de.nicetoapp.nachbarblickbackend.pipelines.quality.QualityKey
 import de.nicetoapp.nachbarblickbackend.pipelines.quality.QualityValue

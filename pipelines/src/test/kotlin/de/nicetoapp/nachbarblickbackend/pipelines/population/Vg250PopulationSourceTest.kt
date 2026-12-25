@@ -2,6 +2,8 @@ package de.nicetoapp.nachbarblickbackend.pipelines.population
 
 import com.sun.net.httpserver.HttpServer
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
+import de.nicetoapp.nachbarblickbackend.pipelines.population.sources.Vg250Population
+import de.nicetoapp.nachbarblickbackend.pipelines.population.sources.Vg250PopulationSource
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals

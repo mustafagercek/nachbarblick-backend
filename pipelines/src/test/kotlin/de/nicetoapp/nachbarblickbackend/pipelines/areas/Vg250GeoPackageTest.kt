@@ -2,6 +2,13 @@ package de.nicetoapp.nachbarblickbackend.pipelines.areas
 
 import de.nicetoapp.nachbarblickbackend.domain.model.DistrictType
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityType
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.model.AreaShapes
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.model.Areas
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.UTM_32
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.Vg250Areas
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.sources.Vg250GeoPackage
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.steps.SetLabelPoints
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.steps.SimplifyBoundaries
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Shape
