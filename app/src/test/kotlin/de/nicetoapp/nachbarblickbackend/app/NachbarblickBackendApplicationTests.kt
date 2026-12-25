@@ -57,11 +57,11 @@ class NachbarblickBackendApplicationTests {
 
     @Test
     fun `starts, creates all tables and knows the importers`() {
-        val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
+        val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw', 'intake') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
             .query(Int::class.java).single()
-        assertEquals(31, tables)
+        assertEquals(61, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
-        assertEquals("Unknown: typo. There are: areas, municipality_changes, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
+        assertEquals("Unknown: typo. There are: areas, municipality_changes, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals, official_schools", error.message)
         assertEquals(BUILT_TABLES, buildTables.names)
     }
 
@@ -98,6 +98,7 @@ class NachbarblickBackendApplicationTests {
         assertEquals(RefineTarget(), parseRefineTarget(emptyList()))
         assertEquals(RefineScope(areas = setOf(AreaKey("08136065"), AreaKey("08"))), scope("08136065", "08"))
         assertEquals(RefineScope(setOf(AreaKey("08136")), setOf(AmenityKind.SCHOOL, AmenityKind.BAKERY)), scope("schools", "08136", "bakery"))
+        assertEquals(RefineScope(kinds = setOf(AmenityKind.BAKERY, AmenityKind.CHILDCARE)), scope("bakeries", "childcare_centres"))
         assertEquals(RefineTarget(RefineScope(kinds = setOf(AmenityKind.SCHOOL)), RefinedField.SCHOOL_TYPES), parseRefineTarget(listOf("schools.school_types")))
         assertEquals(RefineTarget(tables = setOf("areas", "population")), parseRefineTarget(listOf("areas", "population")))
         assertEquals(listOf(true to true, false to false, false to true), listOf(emptyList(), listOf("areas"), listOf("schools")).map { parseRefineTarget(it) }.map { it.isAll to it.hasPlaces })

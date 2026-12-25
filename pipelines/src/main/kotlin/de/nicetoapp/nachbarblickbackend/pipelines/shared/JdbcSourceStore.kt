@@ -27,7 +27,7 @@ class JdbcSourceStore(private val jdbc: JdbcClient) : SourceStore {
         jdbc.sql(
             """
             SELECT tablename FROM pg_tables
-            WHERE schemaname = 'public' AND tablename NOT LIKE 'intake\_%' AND tablename NOT IN (:technical)
+            WHERE schemaname = 'public' AND tablename NOT IN (:technical)
                 AND tablename NOT IN (SELECT table_name FROM table_sources) ORDER BY tablename
             """,
         )
@@ -36,7 +36,7 @@ class JdbcSourceStore(private val jdbc: JdbcClient) : SourceStore {
 
     private companion object {
         val TECHNICAL = listOf(
-            "sources", "table_sources", "source_coverage", "import_runs", "import_issues", "amenity_refinements", "flyway_schema_history", "spatial_ref_sys",
+            "sources", "table_sources", "source_coverage", "import_runs", "import_issues", "flyway_schema_history", "spatial_ref_sys",
         )
     }
 }

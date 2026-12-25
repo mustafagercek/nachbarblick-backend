@@ -27,7 +27,7 @@ sources --raw/import.sh--> schema raw --public/refine.sh--> schema public --> ap
 | Changed | Run |
 |---|---|
 | a pipeline step, a refining rule or `data/amenity-corrections.csv` | `public/refine.sh --dry-run`, then `public/refine.sh` |
-| `R__refined.sql` (places: `intake_` tables and views) | `public/refine.sh` |
+| `R__places.sql` (finished places, one table for each type) or `R__refined.sql` (their intermediate results in the schema `intake`) | `public/refine.sh` |
 | `V1__init.sql`, tables in `public` | `public/recreate.sh`, then `public/refine.sh` |
 | `V1__init.sql`, tables in `raw` | `db/reset.sh`, then `public/refine.sh` |
 
@@ -59,6 +59,7 @@ The data sets:
 | `areas/` | `AreasPipeline` | `districts`, `municipalities` |
 | `population/` | `PopulationPipeline` | `population` |
 | `energy/` | `EnergyPipeline` | `energy_projects`, `wind_turbines`, `solar_parks`, `battery_storages` |
-| `places/` | `PlacesPipeline` | `amenities`, `schools`, `doctors`, `hospitals`, `charging_stations` |
+| `places/` | `PlacesPipeline` | one table for each type of place: `bakeries`, `doctors`, `hospitals`, `charging_stations` … |
+| `schools/` | `SchoolPipeline` | `schools`. Uses the assembly line in `places/` |
 | `quality/` | `MeasureQuality` | `data/quality-history.csv` |
 | `shared/` | `TablePipeline` | what all of them use: raw tables, downloads |

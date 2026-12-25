@@ -1,4 +1,4 @@
-package de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution
+package de.nicetoapp.nachbarblickbackend.pipelines.schools.steps
 
 import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefinablePlaces
 import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.ResolutionRule

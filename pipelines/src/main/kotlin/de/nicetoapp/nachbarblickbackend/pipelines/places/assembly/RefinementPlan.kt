@@ -1,6 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.assembly
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
+import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Stage
@@ -13,6 +14,11 @@ class RefinementPlan(private val lines: List<AssemblyLine>, private val correcti
             val names = steps(kind).map { it.name }
             require(names.toSet().size == names.size) { "$kind has two steps with the same name" }
         }
+    }
+
+    /** Which other data the steps look values up in: kind, name of the step, source */
+    val listSources: List<Triple<AmenityKind, String, Source>> = lines.flatMap { line ->
+        line.stations().flatMap { it.steps }.filterIsInstance<Enrich>().mapNotNull { step -> step.method.source?.let { Triple(line.kind, step.name, it) } }
     }
 
     internal fun kinds(scope: RefineScope): List<AmenityKind> = lines.map { it.kind }.filter { scope.kinds.isEmpty() || it in scope.kinds }

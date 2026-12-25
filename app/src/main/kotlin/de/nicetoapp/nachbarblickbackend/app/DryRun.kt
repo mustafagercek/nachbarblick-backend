@@ -18,7 +18,7 @@ internal fun tablesAreCurrent(context: ApplicationContext): Boolean {
     if (!current) {
         LoggerFactory.getLogger("import").error(
             "The SQL files have changed since the tables were created, so a dry run is not possible. " +
-                "First run scripts/public/recreate.sh, or scripts/public/refine.sh if only R__refined.sql has changed",
+                "First run scripts/public/recreate.sh, or scripts/public/refine.sh if only R__places.sql or R__refined.sql has changed",
         )
     }
     return current

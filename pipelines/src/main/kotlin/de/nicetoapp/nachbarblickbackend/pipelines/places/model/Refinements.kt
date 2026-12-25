@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.pipelines.places.model
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.DoctorSpecialty
+import de.nicetoapp.nachbarblickbackend.domain.model.GeoPoint
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
 
 /** The stations of the assembly line, in their order. Each has its own interface in Refining.kt and its own folder here */
@@ -30,7 +31,7 @@ enum class ValueType { TEXT, YES_NO, NUMBER, LIST }
  * What a step can say about a place. HIDDEN and DUPLICATE_OF are about the whole row, the others about one column.
  * [allowed]: the only valid values in their order, empty = any.
  *
- * For a new column: add it here and in [details], and let the view in R__refined.sql use the finding. A test checks the view.
+ * For a new column: add it here and in [details], and let the view in R__refined.sql use the finding, and to the table in R__places.sql. A test checks the view.
  */
 enum class RefinedField(val type: ValueType, val allowed: List<String> = emptyList()) {
     HIDDEN(ValueType.YES_NO), DUPLICATE_OF(ValueType.TEXT),
@@ -77,6 +78,7 @@ data class RefinableAmenity(
     private val values: Map<RefinedField, String>,
     /** Name of the town, because many places have it in their name */
     val municipality: String = "",
+    val location: GeoPoint? = null,
 ) {
     /** Null = unknown */
     operator fun get(field: RefinedField): String? = values[field]?.takeIf { it != "{}" }

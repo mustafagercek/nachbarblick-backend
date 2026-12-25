@@ -30,7 +30,7 @@ internal class Clean(private val rule: CleaningRule) : RefinementStep {
  * [onlyGaps]: ask only about places without a value, so a weaker method never overwrites a stronger one.
  * Example: 505 of 4637 schools have a type, after asking the name 2735 have one.
  */
-internal class Enrich(val column: RefinedField, private val method: EnrichmentMethod, private val onlyGaps: Boolean) : RefinementStep {
+internal class Enrich(val column: RefinedField, val method: EnrichmentMethod, private val onlyGaps: Boolean) : RefinementStep {
     override val stage = Stage.ENRICHMENT
     override val name = "${column.name.lowercase()}_${method.name}"
     override val guesses get() = method.guesses

@@ -4,7 +4,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.DoctorDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.DoctorSpecialty
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
-import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.schoolTypesIn
+import de.nicetoapp.nachbarblickbackend.pipelines.schools.steps.schoolTypesIn
 
 /** Only what the tags say, few schools have them. The type from the name is a refining step */
 internal fun schoolDetails(tags: Map<String, String>): SchoolDetails {

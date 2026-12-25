@@ -4,7 +4,7 @@
 #
 #   scripts/public/clear.sh                      all tables, also the log of past imports (import_runs)
 #   scripts/public/clear.sh population           only this one
-#   scripts/public/clear.sh intake_amenities     only the places. schools, doctors etc. are views on the intake_ tables
+#   scripts/public/clear.sh schools bakeries     only these two
 #
 # Tables that refer to a cleared one are emptied too, they are listed as "truncate cascades to".
 set -euo pipefail

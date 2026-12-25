@@ -1,4 +1,4 @@
-package de.nicetoapp.nachbarblickbackend.pipelines.places.steps
+package de.nicetoapp.nachbarblickbackend.pipelines.schools.steps
 
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
 

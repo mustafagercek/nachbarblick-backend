@@ -1,4 +1,4 @@
-package de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment
+package de.nicetoapp.nachbarblickbackend.pipelines.schools.steps
 
 import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.EnrichmentMethod
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity

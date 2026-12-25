@@ -6,6 +6,7 @@ import de.nicetoapp.nachbarblickbackend.pipelines.places.PLACES
 import de.nicetoapp.nachbarblickbackend.pipelines.places.assembly.RefineAmenities
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.table
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.BuildTables
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportListener
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportOutcome
@@ -19,7 +20,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.random.Random
 
-private const val USAGE = "Usage: import [--only areas,population,wind_turbines,solar_parks,battery_storages,amenities,charging_stations,hospitals] [--fresh] [--raw-only]"
+private const val USAGE = "Usage: import [--only areas,population,wind_turbines,solar_parks,battery_storages,amenities,charging_stations,hospitals,official_schools] [--fresh] [--raw-only]"
 
 internal data class ImportOptions(val only: Set<String> = emptySet(), val fresh: Boolean = false, val rawOnly: Boolean = false)
 
@@ -64,7 +65,7 @@ internal fun parseRefineTarget(args: List<String>): RefineTarget {
     require(columns.isEmpty() || names.size == 1) { "Only one column at a time" }
     val kinds = names.map { name ->
         val kind = name.substringBefore('.')
-        requireNotNull(AmenityKind.entries.find { it.name.lowercase() in setOf(kind, kind.removeSuffix("s")) }) {
+        requireNotNull(AmenityKind.entries.find { kind == it.table || it.name.lowercase() in setOf(kind, kind.removeSuffix("s")) }) {
             "Unknown: $kind. There are: ${(BUILT_TABLES + AmenityKind.entries.map { it.name.lowercase() }).joinToString()}"
         }
     }

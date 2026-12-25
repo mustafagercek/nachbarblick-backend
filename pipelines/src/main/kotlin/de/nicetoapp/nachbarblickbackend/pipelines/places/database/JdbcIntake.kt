@@ -1,6 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.database
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.table
 import de.nicetoapp.nachbarblickbackend.pipelines.places.sources.AmenitySource
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.JdbcRawStore
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.JdbcSourceStore
@@ -30,11 +31,13 @@ class JdbcIntake(private val jdbc: JdbcTemplate, transaction: TransactionTemplat
         saveTableSources()
     }
 
-    /** Each place knows its source, so the finished views have those of their places */
+    /** Each place knows its source, so the finished tables have those of their places */
     private fun saveTableSources() {
-        val details = DetailsTable.entries.map { it.name.lowercase() }
-        jdbc.update("DELETE FROM table_sources WHERE table_name = ANY (?)", (details + "amenities").toTypedArray())
-        val each = details.map { "SELECT '$it', a.source_id FROM intake_$it d JOIN intake_amenities a ON a.id = d.amenity_id" }
-        jdbc.update("INSERT INTO table_sources (table_name, source_id) SELECT 'amenities', source_id FROM intake_amenities UNION ${each.joinToString(" UNION ")}")
+        jdbc.update("DELETE FROM table_sources WHERE table_name = ANY (?)", AmenityKind.entries.map { it.table }.toTypedArray())
+        val sources = jdbc.query("SELECT DISTINCT kind, source_id FROM intake.amenities") { row, _ -> row.getString("kind") to row.getString("source_id") }
+        jdbc.batchUpdate(
+            "INSERT INTO table_sources (table_name, source_id) VALUES (?, ?)",
+            sources.map { (kind, source) -> arrayOf<Any>(AmenityKind.valueOf(kind.uppercase()).table, source) },
+        )
     }
 }

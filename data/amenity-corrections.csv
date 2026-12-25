@@ -9,3 +9,4 @@ source_id,external_id,kind,field,value,reason
 osm,w120173720,school,school_types,primary,https://grundschule-reichenau.de/
 osm,w26780451,school,school_types,primary,https://klingenbachschule.de/unsere-schule
 osm,w887910421,school,school_types,primary;hauptschule,https://nikolaus-kopernikus-gwrs.de/
+osm,w1306897351,school,hidden,true,offensive fake name in OpenStreetMap

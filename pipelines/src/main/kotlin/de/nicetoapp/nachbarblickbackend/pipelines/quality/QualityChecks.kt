@@ -2,6 +2,7 @@ package de.nicetoapp.nachbarblickbackend.pipelines.quality
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind.*
+import de.nicetoapp.nachbarblickbackend.pipelines.places.model.table
 
 /**
  * [filled]: condition in SQL. [neededIf]: only these rows need it.
@@ -14,20 +15,24 @@ internal class QualityCheck(val table: String, vararg val fields: QualityField, 
 
 /** For a new table: add it here, a test checks that none is missing */
 internal val QUALITY_CHECKS: List<QualityCheck> = run {
-    fun list(kinds: Collection<AmenityKind>) = kinds.joinToString(", ", "(", ")") { "'${it.name.lowercase()}'" }
-    val nameless = list(AmenityKind.entries.filter { it.personalNames } + listOf(PLAYGROUND, PARK, SPORTS_FACILITY, ATM, PARCEL_LOCKER, RECYCLING_CENTRE, CHARGING_STATION))
-    val withoutWebsite = list(AmenityKind.entries.filter { it.personalNames } + listOf(PLAYGROUND, PARK, ATM, PARCEL_LOCKER, CHARGING_STATION))
-    val withoutAddress = list(listOf(PLAYGROUND, PARK, SPORTS_FACILITY, ATM, PARCEL_LOCKER, RECYCLING_CENTRE))
+    // On the map they are useful without it. Those with the names of persons do not even have the column
+    val nameless = AmenityKind.entries.filter { it.personalNames } + listOf(PLAYGROUND, PARK, SPORTS_FACILITY, ATM, PARCEL_LOCKER, RECYCLING_CENTRE, CHARGING_STATION)
+    val withoutWebsite = AmenityKind.entries.filter { it.personalNames } + listOf(PLAYGROUND, PARK, ATM, PARCEL_LOCKER, CHARGING_STATION)
+    val withoutAddress = listOf(PLAYGROUND, PARK, SPORTS_FACILITY, ATM, PARCEL_LOCKER, RECYCLING_CENTRE)
     val present = "missing_since IS NULL"
-    val amenity = arrayOf(
-        QualityField("name", neededIf = "kind NOT IN $nameless"),
-        QualityField("address", required = false, neededIf = "kind NOT IN $withoutAddress"),
-        QualityField("website", required = false, neededIf = "kind NOT IN $withoutWebsite"),
-    )
     val school = arrayOf(QualityField("school_types", "cardinality(school_types) > 0"), QualityField("is_private"))
     val doctor = arrayOf(QualityField("specialties", "cardinality(specialties) > 0"))
     val hospital = arrayOf(QualityField("beds"), QualityField("emergency_level"), QualityField("departments", "cardinality(departments) > 0"))
     val charging = arrayOf(QualityField("plug_types", "cardinality(plug_types) > 0"), QualityField("operating_since", required = false))
+    fun place(kind: AmenityKind): QualityCheck {
+        val own = when (kind) { SCHOOL -> school; DOCTOR -> doctor; HOSPITAL -> hospital; CHARGING_STATION -> charging; else -> emptyArray() }
+        val fields = listOfNotNull(
+            QualityField("name").takeIf { kind !in nameless },
+            QualityField("address", required = false).takeIf { kind !in withoutAddress },
+            QualityField("website", required = false).takeIf { kind !in withoutWebsite },
+        )
+        return QualityCheck(kind.table, *fields.toTypedArray(), *own)
+    }
     listOf(
         QualityCheck("districts", QualityField("boundary"), QualityField("area_km2"), QualityField("district_type")),
         QualityCheck(
@@ -63,14 +68,13 @@ internal val QUALITY_CHECKS: List<QualityCheck> = run {
         QualityCheck("raw.osm_places", QualityField("location"), where = present),
         QualityCheck("raw.bnetza_charging_units", QualityField("location"), where = present),
         QualityCheck("raw.klinikatlas_hospitals", QualityField("location"), where = present),
-        // intake_... is how the sources deliver it, the same name without it is the refined result
-        QualityCheck("intake_amenities", *amenity, group = "kind"), QualityCheck("amenities", *amenity, group = "kind"),
-        QualityCheck("intake_schools", *school), QualityCheck("schools", *school),
-        QualityCheck("intake_doctors", *doctor), QualityCheck("doctors", *doctor),
-        QualityCheck("intake_hospitals", *hospital), QualityCheck("hospitals", *hospital),
-        QualityCheck("intake_charging_stations", *charging), QualityCheck("charging_stations", *charging),
-    )
+        QualityCheck("raw.kultus_schools", QualityField("location"), where = present),
+        // How the sources deliver what the steps refine. The finished tables of the same name are the refined result
+        QualityCheck("intake.schools", *school), QualityCheck("intake.doctors", *doctor),
+        QualityCheck("intake.hospitals", *hospital), QualityCheck("intake.charging_stations", *charging),
+    ) + AmenityKind.entries.map(::place)
 }
 
 /** Only about how we import and refine, nothing the app shows. And population: a row always has its number, missing ones are measured with the municipalities */
-internal val NOT_MEASURED = setOf("population", "sources", "table_sources", "source_coverage", "import_runs", "import_issues", "amenity_refinements", "flyway_schema_history", "spatial_ref_sys")
+internal val NOT_MEASURED = setOf("population", "sources", "table_sources", "source_coverage", "import_runs", "import_issues", "intake.amenity_refinements", "flyway_schema_history", "spatial_ref_sys", "intake.amenities") +
+    listOf("amenities", "schools", "doctors", "hospitals", "charging_stations").map { "intake.refined_$it" } // the same as the finished tables

@@ -1,6 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.places.assembly
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
+import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Refinement
@@ -20,6 +21,9 @@ interface EnrichmentMethod {
 
     /** False if it knows better than the source, like an official list. Then comparing it with the source makes no sense */
     val guesses: Boolean get() = true
+
+    /** Only if it looks the value up in data of someone else, who then has to be credited too */
+    val source: Source? get() = null
 
     /** [places]: those that need a value. Leave out the ones without an answer. Says nothing about other columns */
     fun find(places: List<RefinableAmenity>): List<Refinement>

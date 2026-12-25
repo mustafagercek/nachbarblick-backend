@@ -10,7 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.support.TransactionTemplate
 import java.util.HexFormat
 
-/** The places of all sources in one form, the tables intake_... */
+/** The places of all sources in one form, the schema intake */
 internal class JdbcIntakeStore(private val jdbc: JdbcTemplate, private val transaction: TransactionTemplate) {
 
     /**
@@ -27,7 +27,7 @@ internal class JdbcIntakeStore(private val jdbc: JdbcTemplate, private val trans
         if (inside == 0 && places.isNotEmpty() && "%" in patterns) throw SuspiciousImport("No place is in a municipality we know, areas must be there first: scripts/public/refine.sh areas")
         jdbc.update(
             """
-            DELETE FROM intake_amenities a WHERE source_id = ? AND kind = ANY (?) AND municipality_key LIKE ANY (?)
+            DELETE FROM intake.amenities a WHERE source_id = ? AND kind = ANY (?) AND municipality_key LIKE ANY (?)
                 AND NOT EXISTS (SELECT FROM fetched f WHERE f.external_id = a.external_id AND f.kind = a.kind)
             """,
             source.id, kinds.map { it.column }.toTypedArray(), patterns,
@@ -35,7 +35,7 @@ internal class JdbcIntakeStore(private val jdbc: JdbcTemplate, private val trans
         val columns = listOf("municipality_key", "name", "address", "website", "location", "area", "last_edited")
         jdbc.update(
             """
-            INSERT INTO intake_amenities AS old (source_id, external_id, kind, ${columns.joinToString()})
+            INSERT INTO intake.amenities AS old (source_id, external_id, kind, ${columns.joinToString()})
             SELECT ?, external_id, kind, ${columns.joinToString()} FROM fetched
             ON CONFLICT (source_id, external_id, kind) DO UPDATE SET ${columns.joinToString { "$it = excluded.$it" }}
             WHERE (${columns.joinToString { "old.$it" }}) IS DISTINCT FROM (${columns.joinToString { "excluded.$it" }})
@@ -43,7 +43,7 @@ internal class JdbcIntakeStore(private val jdbc: JdbcTemplate, private val trans
             source.id,
         )
         places.filter { it.details != null }.groupBy { it.details!!.table }.forEach { (table, some) -> writeDetails(table, some, source) }
-        jdbc.execute("ANALYZE intake_amenities")
+        jdbc.execute("ANALYZE intake.amenities")
         inside
     }
 
@@ -92,11 +92,11 @@ internal class JdbcIntakeStore(private val jdbc: JdbcTemplate, private val trans
         jdbc.execute("ANALYZE ${table.staged}")
         jdbc.update(
             """
-            INSERT INTO intake_${table.name.lowercase()} AS old (amenity_id, ${columns.joinToString()})
+            INSERT INTO intake.${table.name.lowercase()} AS old (amenity_id, ${columns.joinToString()})
             SELECT a.id, ${columns.joinToString { "s.$it" }}
             FROM ${table.staged} s
                 JOIN fetched USING (external_id, kind) -- not those outside our municipalities
-                JOIN intake_amenities a ON a.source_id = ? AND a.external_id = s.external_id AND a.kind = s.kind
+                JOIN intake.amenities a ON a.source_id = ? AND a.external_id = s.external_id AND a.kind = s.kind
             ON CONFLICT (amenity_id) DO UPDATE SET ${columns.joinToString { "$it = excluded.$it" }}
             WHERE ROW(${columns.joinToString { "old.$it" }}) IS DISTINCT FROM ROW(${columns.joinToString { "excluded.$it" }})
             """,

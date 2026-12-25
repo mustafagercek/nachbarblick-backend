@@ -13,9 +13,9 @@ import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.TableResult
 import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.uselessSteps
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.pipelines.places.model.Stage
-import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.cleaning.HideNoRealSchools
-import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolIsPrivateFromName
-import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.SchoolTypeFromName
+import de.nicetoapp.nachbarblickbackend.pipelines.schools.steps.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.pipelines.schools.steps.SchoolIsPrivateFromName
+import de.nicetoapp.nachbarblickbackend.pipelines.schools.steps.SchoolTypeFromName
 import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.enrichment.WhatTheSourceSays
 import de.nicetoapp.nachbarblickbackend.pipelines.places.steps.resolution.MergeNearby
 import org.junit.jupiter.api.Assertions.assertEquals

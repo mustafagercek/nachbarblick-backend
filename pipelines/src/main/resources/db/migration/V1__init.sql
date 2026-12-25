@@ -302,7 +302,20 @@ CREATE TABLE IF NOT EXISTS raw.klinikatlas_hospitals (
 );
 CREATE INDEX IF NOT EXISTS klinikatlas_hospitals_location_idx ON raw.klinikatlas_hospitals USING gist (location);
 
--- The refined result of the raw tables is in R__refined.sql
+-- Kultusministerium Baden-Württemberg: one school, kindergarten or authority. Fills the types of schools
+CREATE TABLE IF NOT EXISTS raw.kultus_schools (
+    external_id    text PRIMARY KEY,
+    data           jsonb NOT NULL,  -- fields and values as the source names them
+    location       geometry(Point, 4326),
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
+    last_edited    date,  -- in the source, empty if it does not say
+    first_seen     timestamptz NOT NULL DEFAULT now(),
+    last_seen      timestamptz NOT NULL DEFAULT now(),
+    missing_since  timestamptz  -- gone from the source
+);
+CREATE INDEX IF NOT EXISTS kultus_schools_location_idx ON raw.kultus_schools USING gist (location);
+
+-- The places are in R__places.sql, their intermediate results in R__refined.sql
 
 CREATE TABLE IF NOT EXISTS public_transport_stations (
     id                integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
