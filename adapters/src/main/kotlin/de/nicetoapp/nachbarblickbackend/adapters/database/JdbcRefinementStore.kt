@@ -18,7 +18,8 @@ import org.springframework.transaction.support.TransactionTemplate
 /** The views with the refined details of a kind */
 internal val DETAIL_VIEWS = mapOf(AmenityKind.SCHOOL to "schools", AmenityKind.DOCTOR to "doctors", AmenityKind.HOSPITAL to "hospitals")
 
-class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transaction: TransactionTemplate) : RefinementStore {
+/** [intake]: runs before each refining, null = the places are already in intake_amenities */
+class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transaction: TransactionTemplate, private val intake: JdbcIntake? = null) : RefinementStore {
 
     override fun <T> rebuild(scope: RefineScope, work: (RefinementRun) -> T): T = run(scope, true, work)
 
@@ -32,12 +33,13 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
             if (!keep) status.setRollbackOnly()
             // A second run waits here for the first one, otherwise it would not see and delete its findings. Reading stays possible
             jdbc.execute("LOCK TABLE amenity_refinements IN SHARE ROW EXCLUSIVE MODE")
+            intake?.run(scope.kinds.ifEmpty { AmenityKind.entries.toSet() }, patterns)
             for (area in scope.areas) {
-                val hasPlaces = jdbc.queryForObject("SELECT EXISTS (SELECT FROM raw_amenities WHERE municipality_key LIKE ?)", Boolean::class.java, "${area.value}%")!!
+                val hasPlaces = jdbc.queryForObject("SELECT EXISTS (SELECT FROM intake_amenities WHERE municipality_key LIKE ?)", Boolean::class.java, "${area.value}%")!!
                 require(hasPlaces) { "No places in ${area.value}" }
             }
             jdbc.update(
-                "DELETE FROM amenity_refinements r USING raw_amenities a WHERE a.id = r.amenity_id AND a.municipality_key LIKE ANY (?) AND a.kind = ANY (?)",
+                "DELETE FROM amenity_refinements r USING intake_amenities a WHERE a.id = r.amenity_id AND a.municipality_key LIKE ANY (?) AND a.kind = ANY (?)",
                 patterns, kinds,
             )
             listOf(work(Run(patterns))) // a list, because T can be null
@@ -47,6 +49,14 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
 
     private inner class Run(private val patterns: Array<String>) : RefinementRun {
         override fun places(kind: AmenityKind) = Places(kind, patterns)
+
+        override fun rows(kind: AmenityKind): Map<String, Int> = jdbc.query(
+            """
+            SELECT source_id, count(*) AS rows FROM intake_amenities
+            WHERE kind = ? AND municipality_key LIKE ANY (?) GROUP BY source_id ORDER BY source_id
+            """,
+            { row, _ -> row.getString("source_id") to row.getInt("rows") }, kind.name.lowercase(), patterns,
+        ).toMap()
 
         override fun save(stage: Stage, step: String, order: Int, findings: List<Refinement>) {
             jdbc.batchUpdate(
@@ -89,7 +99,7 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
             """
             WITH visible AS MATERIALIZED (
                 SELECT a.id, a.location, a.area, coalesce(ST_Area(a.area), 0) AS size
-                FROM raw_amenities a JOIN amenities USING (id) WHERE a.kind = ? AND a.municipality_key LIKE ANY (?))
+                FROM intake_amenities a JOIN amenities USING (id) WHERE a.kind = ? AND a.municipality_key LIKE ANY (?))
             SELECT o.id AS outer_id, i.id AS inner_id
             FROM visible o JOIN visible i ON o.area && i.location AND ST_Contains(o.area, i.location) AND i.size < o.size
             ORDER BY o.size, o.id, i.id
@@ -98,11 +108,11 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
             kindName, patterns,
         )
 
-        // Only raw tables: through the view PostgreSQL expects a single place and compares each one with all others, for many minutes
+        // Not the view amenities: with it PostgreSQL expects a single place and compares each one with all others, for many minutes
         override fun near(metres: Int): List<Pair<Int, Int>> = jdbc.query(
             """
             SELECT a.id AS one, b.id AS other
-            FROM raw_amenities a JOIN raw_amenities b
+            FROM intake_amenities a JOIN intake_amenities b
                 ON b.kind = a.kind AND b.id > a.id AND ST_DWithin(a.location::geography, b.location::geography, ?)
             WHERE a.kind = ? AND a.municipality_key LIKE ANY (?) AND b.municipality_key LIKE ANY (?)
             ORDER BY a.id, b.id
@@ -112,11 +122,11 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
         )
 
         override fun id(sourceId: String, externalId: String): Int? = jdbc.query(
-            "SELECT id FROM raw_amenities WHERE source_id = ? AND external_id = ? AND kind = ?",
+            "SELECT id FROM intake_amenities WHERE source_id = ? AND external_id = ? AND kind = ?",
             { row, _ -> row.getInt("id") }, sourceId, externalId, kindName,
         ).firstOrNull()
 
         override fun covers(id: Int): Boolean =
-            jdbc.queryForObject("SELECT municipality_key LIKE ANY (?) FROM raw_amenities WHERE id = ?", Boolean::class.java, patterns, id)!!
+            jdbc.queryForObject("SELECT municipality_key LIKE ANY (?) FROM intake_amenities WHERE id = ?", Boolean::class.java, patterns, id)!!
     }
 }

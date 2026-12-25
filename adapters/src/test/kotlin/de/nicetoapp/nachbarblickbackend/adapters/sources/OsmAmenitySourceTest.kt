@@ -46,7 +46,7 @@ class OsmAmenitySourceTest {
         files["/europe/germany/baden-wuerttemberg-latest.osm.pbf.md5"] = "$md5  x.osm.pbf\n".toByteArray()
     }
 
-    private fun fetch() = OsmAmenitySource(Downloads(), OsmRegion.BADEN_WUERTTEMBERG, "http://127.0.0.1:${server.address.port}/start/").fetch()
+    private fun fetch() = OsmAmenitySource(Downloads(), OsmRegion.BADEN_WUERTTEMBERG, "http://127.0.0.1:${server.address.port}/start/").fetchAll()
 
     // ---- Writes a small OpenStreetMap file
 
@@ -129,7 +129,6 @@ class OsmAmenitySourceTest {
         serve(file())
         val extract = fetch()
         assertEquals(LocalDate.of(2026, 12, 22), extract.dataDate)
-        assertEquals("08", extract.state?.value)
         assertEquals(1, extract.withoutPosition)
         val amenities = extract.amenities.sortedBy { it.externalId + it.kind }
         assertEquals(
@@ -142,9 +141,24 @@ class OsmAmenitySourceTest {
         assertEquals(LocalDate.of(2024, 5, 1), bakery.lastEdited)
         assertEquals(LocalDate.of(2024, 5, 1), playground.lastEdited)
         assertNull(doctor.name)
+        // The name of a doctor is not even in the raw data
+        assertEquals(mapOf("amenity" to "doctors"), extract.records.single { it.externalId == "n2" }.values)
         for (area in listOf(playground, school)) {
             assertEquals(listOf(49.1, 11.1), listOf(area.location.lat, area.location.lon).map { Math.round(it * 1e6) / 1e6 })
         }
+    }
+
+    @Test
+    fun `keeps personal data out of the raw tables`() {
+        val address = mapOf("addr:street" to "Weg", "healthcare:speciality" to "unknown")
+        val doctor = mapOf("amenity" to "doctors", "name" to "Kinderarztpraxis Dr. Beispiel", "phone" to "1", "website" to "x.de", "operator" to "Erika Beispiel") + address
+        val kept = withoutPersonalData(doctor)
+        assertEquals(mapOf("amenity" to "doctors", OUR_SPECIALTIES to "paediatrics") + address, kept)
+        assertEquals(doctorDetails(doctor), doctorDetails(kept))
+        val shop = mapOf("shop" to "bakery", "name" to "Löwen", "contact:website" to "x.de")
+        assertEquals(shop, withoutPersonalData(shop + mapOf("contact:phone" to "1", "email" to "a@b.de", "operator" to "Erika Beispiel", "note" to "Erika")))
+        val school = mapOf("amenity" to "school", "operator" to "Stadt Aalen", "operator:type" to "public")
+        assertEquals(school, withoutPersonalData(school))
     }
 
     @Test

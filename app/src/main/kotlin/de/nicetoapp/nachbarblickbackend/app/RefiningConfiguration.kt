@@ -1,21 +1,26 @@
 package de.nicetoapp.nachbarblickbackend.app
 
+import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcIntake
 import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcRefinementStore
 import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
+import de.nicetoapp.nachbarblickbackend.adapters.sources.CHARGING_REGISTER
+import de.nicetoapp.nachbarblickbackend.adapters.sources.HOSPITAL_ATLAS
+import de.nicetoapp.nachbarblickbackend.adapters.sources.OSM
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.domain.ports.AmenitySource
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.AssemblyLine
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.CheckSteps
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.cleaning.HideNoRealSchools
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.HideSchoolBuildings
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNearby
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNested
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefinementPlan
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.cleaning.HideNoRealSchools
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolIsPrivateFromName
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolTypeFromName
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolTypeFromWebAddress
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.WhatTheSourceSays
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.HideSchoolBuildings
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNearby
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNested
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -25,11 +30,16 @@ import java.nio.file.Path
 
 @Configuration
 class RefiningConfiguration {
+    /** The intake uses all sources of places there are */
     @Bean
-    fun refineAmenities(plan: RefinementPlan, jdbc: JdbcTemplate, transaction: TransactionTemplate) = RefineAmenities(plan, JdbcRefinementStore(jdbc, transaction))
+    fun refinementStore(jdbc: JdbcTemplate, transaction: TransactionTemplate, sources: List<AmenitySource>) =
+        JdbcRefinementStore(jdbc, transaction, JdbcIntake(jdbc, transaction, sources))
 
     @Bean
-    fun checkSteps(plan: RefinementPlan, jdbc: JdbcTemplate, transaction: TransactionTemplate) = CheckSteps(plan, JdbcRefinementStore(jdbc, transaction))
+    fun refineAmenities(plan: RefinementPlan, store: JdbcRefinementStore) = RefineAmenities(plan, store)
+
+    @Bean
+    fun checkSteps(plan: RefinementPlan, store: JdbcRefinementStore) = CheckSteps(plan, store)
 
     /**
      * One assembly line for each kind of place. Of the methods for a column the strongest comes first, scripts/check-steps.sh shows
@@ -39,18 +49,19 @@ class RefiningConfiguration {
     fun refinementPlan(@Value("\${nachbarblick.corrections-file}") corrections: Path): RefinementPlan {
         val lines = listOf(
             AssemblyLine(AmenityKind.SCHOOL)
+                .intake(OSM)
                 .clean(HideNoRealSchools())
                 .enrich(RefinedField.SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName(), SchoolTypeFromWebAddress())
                 .enrich(RefinedField.IS_PRIVATE, WhatTheSourceSays, SchoolIsPrivateFromName())
                 .resolve(MergeNested(), MergeNearby(), HideSchoolBuildings()),
-            AssemblyLine(AmenityKind.CHILDCARE).resolve(MergeNested(), MergeNearby()),
-            AssemblyLine(AmenityKind.SENIOR_HOME).resolve(MergeNested(), MergeNearby()),
-            AssemblyLine(AmenityKind.SWIMMING_POOL).resolve(MergeNested(), MergeNearby()),
+            AssemblyLine(AmenityKind.CHILDCARE).intake(OSM).resolve(MergeNested(), MergeNearby()),
+            AssemblyLine(AmenityKind.SENIOR_HOME).intake(OSM).resolve(MergeNested(), MergeNearby()),
+            AssemblyLine(AmenityKind.SWIMMING_POOL).intake(OSM).resolve(MergeNested(), MergeNearby()),
             // Their sources have one entry per place, there the same name twice is on purpose
-            AssemblyLine(AmenityKind.CHARGING_STATION),
-            AssemblyLine(AmenityKind.HOSPITAL),
+            AssemblyLine(AmenityKind.CHARGING_STATION).intake(CHARGING_REGISTER),
+            AssemblyLine(AmenityKind.HOSPITAL).intake(HOSPITAL_ATLAS),
         )
-        val others = (AmenityKind.entries - lines.map { it.kind }.toSet()).map { AssemblyLine(it).resolve(MergeNearby()) }
+        val others = (AmenityKind.entries - lines.map { it.kind }.toSet()).map { AssemblyLine(it).intake(OSM).resolve(MergeNearby()) }
         return RefinementPlan(lines + others, listOf(CorrectionsFromFile(corrections)))
     }
 }

@@ -28,10 +28,6 @@ internal val QUALITY_CHECKS: List<QualityCheck> = run {
     val doctor = arrayOf(QualityField("specialties", "cardinality(specialties) > 0"))
     val hospital = arrayOf(QualityField("beds"), QualityField("emergency_level"), QualityField("departments", "cardinality(departments) > 0"))
     val charging = arrayOf(QualityField("plug_types", "cardinality(plug_types) > 0"), QualityField("operating_since", required = false))
-    /** The same fields as the source delivered them, to see what the refining adds */
-    fun raw(table: String, vararg fields: QualityField) =
-        QualityCheck(table, *fields, from = "$table d JOIN raw_amenities a ON a.id = d.amenity_id", where = present)
-
     listOf(
         QualityCheck("districts", QualityField("boundary"), QualityField("area_km2"), QualityField("district_type")),
         QualityCheck(
@@ -59,14 +55,17 @@ internal val QUALITY_CHECKS: List<QualityCheck> = run {
         ),
         QualityCheck("public_transport_stations", QualityField("municipality_key", required = false), QualityField("location"), where = present),
         QualityCheck("public_transport_connections", QualityField("departures_per_weekday", "departures_per_weekday > 0")),
-        QualityCheck("raw_amenities", *amenity, group = "kind", where = present),
-        QualityCheck("amenities", *amenity, group = "kind"),
-        raw("raw_schools", *school), QualityCheck("schools", *school),
-        raw("raw_doctors", *doctor), QualityCheck("doctors", *doctor),
-        raw("raw_hospitals", *hospital), QualityCheck("hospitals", *hospital),
-        raw("raw_charging_stations", *charging), QualityCheck("charging_stations", *charging),
+        QualityCheck("raw.osm_places", QualityField("location"), where = present),
+        QualityCheck("raw.bnetza_charging_units", QualityField("location"), where = present),
+        QualityCheck("raw.klinikatlas_hospitals", QualityField("location"), where = present),
+        // intake_... is how the sources deliver it, the same name without it is the refined result
+        QualityCheck("intake_amenities", *amenity, group = "kind"), QualityCheck("amenities", *amenity, group = "kind"),
+        QualityCheck("intake_schools", *school), QualityCheck("schools", *school),
+        QualityCheck("intake_doctors", *doctor), QualityCheck("doctors", *doctor),
+        QualityCheck("intake_hospitals", *hospital), QualityCheck("hospitals", *hospital),
+        QualityCheck("intake_charging_stations", *charging), QualityCheck("charging_stations", *charging),
     )
 }
 
-/** Only about how we import and refine, nothing the app shows */
+/** Only about how we import and refine, nothing the app shows. */
 internal val NOT_MEASURED = setOf("sources", "source_coverage", "import_runs", "import_issues", "amenity_refinements", "flyway_schema_history", "spatial_ref_sys")

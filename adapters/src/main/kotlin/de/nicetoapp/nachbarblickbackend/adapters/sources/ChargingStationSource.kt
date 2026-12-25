@@ -3,11 +3,12 @@ package de.nicetoapp.nachbarblickbackend.adapters.sources
 import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
 import de.nicetoapp.nachbarblickbackend.adapters.util.importLog
 import de.nicetoapp.nachbarblickbackend.domain.model.Amenity
-import de.nicetoapp.nachbarblickbackend.domain.model.AmenityExtract
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.ChargingDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.GeoPoint
 import de.nicetoapp.nachbarblickbackend.domain.model.PlugType
+import de.nicetoapp.nachbarblickbackend.domain.model.RawExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.domain.ports.AmenitySource
 import org.apache.commons.csv.CSVFormat
@@ -41,89 +42,90 @@ class ChargingStationSource(
     private val pageUrl: String = CHARGING_REGISTER.url,
 ) : AmenitySource {
 
-    override fun fetch(): AmenityExtract {
+    override val source = CHARGING_REGISTER
+    override val kinds = setOf(AmenityKind.CHARGING_STATION)
+    override val state = null
+
+    override fun fetch(): RawExtract {
         val (link, date) = LINK.findAll(downloads.text(pageUrl)).map { it.groupValues[1] to LocalDate.parse(it.groupValues[2]) }
             .maxByOrNull { it.second } ?: throw IOException("No link to the CSV file on $pageUrl")
         val file = Files.createTempFile("nachbarblick-charging", ".csv")
         try {
             downloads.toFile(URI(pageUrl).resolve(link).toString(), file)
-            val units = read(file).distinctBy { it.id }
-            val places = units.filter { it.location != null }.groupBy { it.location!! }.map { (location, units) -> place(location, units) }
-            return AmenityExtract(date, state = null, places, withoutPosition = units.count { it.location == null })
+            val units = read(file).distinctBy { it.externalId }
+            return RawExtract(date, units, withoutPosition = units.count { it.location == null })
         } finally {
             file.deleteIfExists()
         }
     }
 
-    private class ChargingUnit(
-        val id: Long, val operator: String, val address: String?, val location: GeoPoint?, val details: ChargingDetails,
-    )
-
-    /** The oldest unit stands for all: its id stays the same when others are added */
-    private fun place(location: GeoPoint, units: List<ChargingUnit>): Amenity {
-        val oldest = units.minBy { it.id }
-        return Amenity(
-            externalId = oldest.id.toString(),
-            kind = AmenityKind.CHARGING_STATION,
-            name = oldest.operator.takeIf(ORGANISATION::containsMatchIn),
-            address = oldest.address,
-            location = location,
-            lastEdited = null, // the register does not say
-            details = ChargingDetails(
-                maxPowerKw = units.maxOf { it.details.maxPowerKw },
-                points = units.sumOf { it.details.points },
-                plugs = units.flatMap { it.details.plugs }.toSortedSet(),
-                operatingSince = units.mapNotNull { it.details.operatingSince }.minOrNull(),
-            ),
-        )
+    /** One record is one charging unit, under the names of the columns */
+    private fun read(file: Path): List<RawRecord> = Files.newBufferedReader(file).use { reader ->
+        // Some lines of explanation come first
+        val header = generateSequence { reader.readLine() }.firstOrNull { LAT in it } ?: throw IOException("The file has no column $LAT")
+        val columns = header.removePrefix("\uFEFF").split(';').map { it.trim('"', ' ') }
+        (NEEDED - columns.toSet()).firstOrNull()?.let { throw IOException("The file has no column $it") }
+        val kept = columns.withIndex().filter { (_, name) -> name in NEEDED || name in USEFUL || name.startsWith(PLUG_TYPES) || name.startsWith(PLUG_POWERS) }
+        val lon = columns.indexOf(LON)
+        CSVFormat.DEFAULT.builder().setDelimiter(';').get().parse(reader).filter { it.size() > lon }.map { row ->
+            val values = kept.filter { it.index < row.size() }.associate { (i, name) -> name to row[i].trim() }
+                .filter { (name, value) -> value.isNotEmpty() && (name != OPERATOR || ORGANISATION.containsMatchIn(value)) }
+            val location = number(values[LAT])?.let { y -> number(values[LON])?.let { x -> GeoPoint(y, x) } }
+            RawRecord(values.getValue(ID), values, location)
+        }
     }
 
-    private fun read(file: Path): List<ChargingUnit> = Files.newBufferedReader(file).use { reader ->
-        // Some lines of explanation come first
-        val header = generateSequence { reader.readLine() }.firstOrNull { "Breitengrad" in it }
-            ?: throw IOException("The file has no column Breitengrad")
-        val columns = header.removePrefix("\uFEFF").split(';').map { it.trim('"', ' ') }
-        fun column(name: String) = columns.indexOf(name).also { if (it < 0) throw IOException("The file has no column $name") }
-        val id = column("Ladeeinrichtungs-ID")
-        val operator = column("Betreiber")
-        val street = column("Straße")
-        val number = column("Hausnummer")
-        val lat = column("Breitengrad")
-        val lon = column("Längengrad")
-        val points = column("Anzahl Ladepunkte")
-        val unitPower = column("Nennleistung Ladeeinrichtung [kW]")
-        val since = column("Inbetriebnahmedatum")
-        val plugTypes = columns.indices.filter { columns[it].startsWith("Steckertypen") }
-        val plugPowers = columns.indices.filter { columns[it].startsWith("Nennleistung Stecker") }
+    override fun interpret(records: List<RawRecord>): List<Amenity> {
         val unknownPlugs = mutableSetOf<String>()
-        val units = CSVFormat.DEFAULT.builder().setDelimiter(';').get().parse(reader).filter { it.size() > lon }.map { row ->
-            // One field can have several: AC Typ 2 Steckdose; AC Schuko
-            fun all(columns: List<Int>) = columns.filter { it < row.size() }.flatMap { row[it].split(';') }.map(String::trim).filter(String::isNotEmpty)
-            val strongestPlug = all(plugPowers).mapNotNull(::number).maxOrNull()
-            val whole = number(row[unitPower])
-            ChargingUnit(
-                id = row[id].trim().toLong(),
-                operator = row[operator].trim(),
-                address = row[street].trim().ifEmpty { null }
-                    ?.let { listOfNotNull(it, row[number].trim().takeIf { n -> n.isNotEmpty() && n != "0" }).joinToString(" ") },
-                location = number(row[lat])?.let { y -> number(row[lon])?.let { x -> GeoPoint(y, x) } },
-                details = ChargingDetails(
-                    maxPowerKw = listOfNotNull(strongestPlug, whole).minOrNull() ?: throw IOException("Unit ${row[id]} has no power"),
-                    points = row[points].trim().toInt(),
-                    plugs = all(plugTypes).mapNotNull { text ->
-                        PLUGS.entries.firstOrNull { it.key in text }?.value.also { if (it == null) unknownPlugs += text }
-                    }.toSet(),
-                    operatingSince = row[since].trim().ifEmpty { null }?.let { LocalDate.parse(it, GERMAN_DATE) },
-                ),
+        val places = records.filter { it.location != null }.groupBy { it.location!! }.map { (location, units) ->
+            // The oldest unit stands for all: its id stays the same when others are added
+            val oldest = units.minBy { it.externalId.toLong() }
+            Amenity(
+                externalId = oldest.externalId,
+                kind = AmenityKind.CHARGING_STATION,
+                name = oldest.values[OPERATOR],
+                address = oldest.values["Straße"]?.let { listOfNotNull(it, oldest.values["Hausnummer"]?.takeIf { n -> n != "0" }).joinToString(" ") },
+                location = location,
+                lastEdited = null, // the register does not say
+                details = units.map { details(it, unknownPlugs) }.let { all ->
+                    ChargingDetails(all.maxOf { it.maxPowerKw }, all.sumOf { it.points }, all.flatMap { it.plugs }.toSortedSet(), all.mapNotNull { it.operatingSince }.minOrNull())
+                },
             )
         }
         if (unknownPlugs.isNotEmpty()) importLog.warn("  unknown plugs left out: {}", unknownPlugs)
-        units
+        return places
     }
 
-    private fun number(text: String) = text.trim().replace(',', '.').toDoubleOrNull()
+    private fun details(unit: RawRecord, unknownPlugs: MutableSet<String>): ChargingDetails {
+        // One field can have several: AC Typ 2 Steckdose; AC Schuko
+        fun all(columns: String) = unit.values.filterKeys { it.startsWith(columns) }.values.flatMap { it.split(';') }.map(String::trim).filter(String::isNotEmpty)
+        val strongestPlug = all(PLUG_POWERS).mapNotNull(::number).maxOrNull()
+        return ChargingDetails(
+            maxPowerKw = listOfNotNull(strongestPlug, number(unit.values[UNIT_POWER])).minOrNull() ?: throw IOException("Unit ${unit.externalId} has no power"),
+            points = unit.values.getValue(POINTS).toInt(),
+            plugs = all(PLUG_TYPES).mapNotNull { text ->
+                PLUGS.entries.firstOrNull { it.key in text }?.value.also { if (it == null) unknownPlugs += text }
+            }.toSet(),
+            operatingSince = unit.values[SINCE]?.let { LocalDate.parse(it, GERMAN_DATE) },
+        )
+    }
+
+    private fun number(text: String?) = text?.trim()?.replace(',', '.')?.toDoubleOrNull()
 
     private companion object {
+        const val ID = "Ladeeinrichtungs-ID"
+        const val OPERATOR = "Betreiber"
+        const val LAT = "Breitengrad"
+        const val LON = "Längengrad"
+        const val POINTS = "Anzahl Ladepunkte"
+        const val UNIT_POWER = "Nennleistung Ladeeinrichtung [kW]"
+        const val SINCE = "Inbetriebnahmedatum"
+        const val PLUG_TYPES = "Steckertypen"
+        const val PLUG_POWERS = "Nennleistung Stecker"
+        val NEEDED = setOf(ID, OPERATOR, "Straße", "Hausnummer", LAT, LON, POINTS, UNIT_POWER, SINCE)
+
+        /** Not used yet. Other columns stay out, some can have names of persons */
+        val USEFUL = setOf("Postleitzahl", "Ort", "Status", "Art der Ladeeinrichtung", "Öffnungszeiten", "Bezahlsysteme")
         val GERMAN_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
         val PLUGS = mapOf(
             "Typ 2" to PlugType.TYPE_2, "CCS" to PlugType.CCS, "CHAdeMO" to PlugType.CHADEMO, "Schuko" to PlugType.SCHUKO,

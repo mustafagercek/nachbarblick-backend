@@ -30,6 +30,10 @@ internal fun configuration(lines: List<LineOverview>): List<String> = buildList 
     if (lines.any { line -> line.stations.any { it.column != null } }) add("  a > b: b is only asked if a has no answer")
 }
 
+/** Which source delivered how many rows */
+internal fun intakeReport(rows: Map<String, Int>) =
+    "    ${title(Stage.INTAKE).padEnd(NAME - 2)}${"${rows.values.sum()}".padStart(8)} ${"rows".padEnd(11)}  ${rows.entries.joinToString { "${it.key} ${it.value}" }}".trimEnd()
+
 /** What a station did: how many rows went in and came out, and which values were added */
 internal fun stationReport(stage: Stage, steps: List<StepCheck>): List<String> = buildList {
     var title = title(stage)

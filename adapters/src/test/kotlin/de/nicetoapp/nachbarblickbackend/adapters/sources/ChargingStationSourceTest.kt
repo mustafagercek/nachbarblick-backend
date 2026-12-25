@@ -30,7 +30,7 @@ class ChargingStationSourceTest {
     @AfterEach
     fun stop() = server.stop(0)
 
-    private fun fetch() = ChargingStationSource(Downloads(), "http://127.0.0.1:${server.address.port}/page").fetch()
+    private fun fetch() = ChargingStationSource(Downloads(), "http://127.0.0.1:${server.address.port}/page").fetchAll()
 
     @Test
     fun `one place per location, newest file`() {
@@ -55,6 +55,8 @@ class ChargingStationSourceTest {
             ),
             extract.amenities,
         )
+        assertEquals(listOf("12", "11", "13", "14"), extract.records.map { it.externalId })
+        assertEquals(false, extract.records.any { "Beispiel" in it.values["Betreiber"].orEmpty() && "AG" !in it.values["Betreiber"].orEmpty() })
     }
 
     @Test

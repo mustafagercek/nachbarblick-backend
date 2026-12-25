@@ -1,18 +1,23 @@
 package de.nicetoapp.nachbarblickbackend.adapters.database
 
 import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
+import de.nicetoapp.nachbarblickbackend.adapters.sources.OsmAmenitySource
+import de.nicetoapp.nachbarblickbackend.adapters.sources.OsmRegion
+import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
 import de.nicetoapp.nachbarblickbackend.domain.model.*
+import de.nicetoapp.nachbarblickbackend.domain.model.RawExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.AssemblyLine
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.CheckSteps
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.cleaning.HideNoRealSchools
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNested
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNearby
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefinementPlan
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefiningListener
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.cleaning.HideNoRealSchools
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolTypeFromName
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.WhatTheSourceSays
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.TableResult
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNearby
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNested
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -39,7 +44,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class ImportStoresTest {
-    private val source = Source("s", "S", "https://example.org", "free", "S")
+    private val source = Source("osm", "S", "https://example.org", "free", "S")
     private val date = LocalDate.of(2025, 12, 31)
     private val jdbc = JdbcTemplate(dataSource)
     private val transaction = TransactionTemplate(JdbcTransactionManager(dataSource))
@@ -48,7 +53,7 @@ class ImportStoresTest {
 
     @BeforeEach
     fun clean() {
-        jdbc.execute("TRUNCATE sources CASCADE")
+        jdbc.execute("TRUNCATE sources, raw.osm_places, raw.bnetza_charging_units, raw.klinikatlas_hospitals CASCADE")
         JdbcSourceStore(JdbcClient.create(jdbc)).save(source)
     }
 
@@ -170,59 +175,91 @@ class ImportStoresTest {
     }
 
     @Test
-    fun `amenities get their municipality and keep what is gone`() {
+    fun `raw tables keep the original values and what is gone`() {
         save(areas("A", "B"))
-        val store = JdbcAmenityStore(jdbc, transaction)
-        val (a, b) = jdbc.query("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
-        fun place(id: String, kind: AmenityKind, at: GeoPoint, name: String? = "\"Zum, Löwen\"") = Amenity(id, kind, name, "Weg 1", at, date)
-        fun save(vararg places: Amenity, state: String? = null, fresh: Boolean = false) =
-            store.save(AmenityExtract(date, state?.let(::StateKey), places.toList(), 0), source, fresh)
-
-        val outside = place("n9", AmenityKind.CAFE, GeoPoint(0.0, 0.0))
-        val first = save(place("n1", AmenityKind.BAKERY, a), place("n1", AmenityKind.CAFE, a), place("w1", AmenityKind.DOCTOR, b, name = null), outside)
-        assertEquals(ImportResult(3, 0, 0, listOf("1 outside our municipalities left out")), first)
-        assertEquals(
-            listOf("n1 bakery 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "n1 cafe 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "w1 doctor 08136001 Weg 1 2025-12-31"),
-            jdbc.queryForList("SELECT concat_ws(' ', external_id, kind, municipality_key, name, address, last_edited) FROM raw_amenities ORDER BY 1", String::class.java),
-        )
-        val second = save(place("n1", AmenityKind.BAKERY, a, name = "Neu"), place("w1", AmenityKind.DOCTOR, b, name = null), state = "08")
-        assertEquals(Triple(0, 1, 1), Triple(second.new, second.changed, second.missing))
-        assertEquals(2, store.count(source))
-        val back = save(place("n1", AmenityKind.BAKERY, a, name = "Neu"), place("n1", AmenityKind.CAFE, a), place("w1", AmenityKind.DOCTOR, b, name = null))
-        assertEquals(Triple(0, 1, 0), Triple(back.new, back.changed, back.missing))
-
-        // Another source neither counts nor touches these
-        val other = source.copy(id = "other")
-        JdbcSourceStore(JdbcClient.create(jdbc)).save(other)
-        assertEquals(1, store.save(AmenityExtract(date, null, listOf(place("n1", AmenityKind.BAKERY, a)), 0), other).new)
-        assertEquals(listOf(3, 1), listOf(store.count(source), store.count(other)))
-
-        // Nothing in the state: refused, old data stays. The database refuses names of doctors as well
-        assertThrows<SuspiciousImport> { save(place("n1", AmenityKind.BAKERY, a), state = "09", fresh = true) }
-        assertThrows<DataAccessException> { jdbc.update("UPDATE raw_amenities SET name = 'Dr. Erika Beispiel' WHERE kind = 'doctor'") }
-        assertEquals(3, store.count(source))
-        assertEquals(1, save(place("n5", AmenityKind.PARK, a), fresh = true).new)
+        val store = JdbcRawStore(jdbc, transaction)
+        fun record(id: String, name: String, at: GeoPoint? = GeoPoint(48.0, 10.0)) = RawRecord(id, mapOf("shop" to "bakery", "name" to name), at, null, date)
+        fun save(vararg records: RawRecord, fresh: Boolean = false) =
+            store.save(RawExtract(date, records.toList(), 0), source, StateKey("08"), fresh).let { Triple(it.new, it.changed, it.missing) }
+        val name = "\"Zum, {Löwen}\" \\ 'x'"
+        assertEquals(Triple(2, 0, 0), save(record("n1", name), record("n2", "B", at = null)))
+        assertEquals(Triple(0, 0, 0), save(record("n1", name), record("n2", "B", at = null)))
+        assertEquals(listOf(name, "B"), jdbc.queryForList("SELECT data->>'name' FROM raw.osm_places ORDER BY external_id", String::class.java))
+        assertEquals(Triple(0, 1, 1), save(record("n1", "Neu")))
         assertEquals(1, store.count(source))
+        assertEquals(Triple(0, 1, 0), save(record("n1", "Neu"), record("n2", "B", at = null)))
+        assertEquals(Triple(1, 0, 0), save(record("n3", "C"), fresh = true))
+        assertThrows<IllegalArgumentException> { store.count(source.copy(id = "other")) }
     }
 
     @Test
-    fun `charging stations keep their details`() {
+    fun `the intake makes places of raw entries without a download`() {
         save(areas("A", "B"))
-        val store = JdbcAmenityStore(jdbc, transaction)
-        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key LIMIT 1") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
-        fun save(details: ChargingDetails, name: String = "A", fresh: Boolean = false) =
-            store.save(AmenityExtract(date, null, listOf(Amenity("1", AmenityKind.CHARGING_STATION, name, null, at, null, details)), 0), source, fresh)
-                .let { Triple(it.new, it.changed, it.missing) }
-        fun saved() = jdbc.queryForList("SELECT concat_ws(' ', max_power_kw, charging_points, fast_charging, plug_types, operating_since) FROM raw_charging_stations", String::class.java)
+        val (a, b) = jdbc.query("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        val raw = JdbcRawStore(jdbc, transaction)
+        fun record(id: String, at: GeoPoint?, vararg tags: Pair<String, String>) = RawRecord(id, mapOf(*tags), at, null, date)
+        fun import(vararg records: RawRecord) = raw.save(RawExtract(date, records.toList(), 0), source, null)
+        val school = record("w1", a, "amenity" to "school", "name" to "Grundschule", "school:de" to "Grundschule")
+        val cafe = record("n1", b, "shop" to "bakery", "amenity" to "cafe", "name" to "Löwen")
+        import(school, cafe, record("n8", null, "shop" to "bakery"), record("n9", GeoPoint(0.0, 0.0), "shop" to "bakery"))
 
-        val slow = ChargingDetails(22.0, 2, setOf(PlugType.TYPE_2), null)
-        val fast = ChargingDetails(150.0, 4, setOf(PlugType.TYPE_2, PlugType.CCS), date)
-        assertEquals(Triple(1, 0, 0), save(slow))
+        val store = JdbcRefinementStore(jdbc, transaction, JdbcIntake(jdbc, transaction, listOf(OsmAmenitySource(Downloads(), OsmRegion.BADEN_WUERTTEMBERG))))
+        fun refine(vararg areas: String) = RefineAmenities(RefinementPlan(AmenityKind.entries.map { AssemblyLine(it).intake(source) }), store).run(RefineScope(areas.map(::AreaKey).toSet()))
+        fun places() = jdbc.queryForList("SELECT concat_ws(' ', id, external_id, kind, municipality_key, name) FROM amenities ORDER BY id", String::class.java)
+        assertEquals(emptyList<String>(), places())
+        refine()
+        val first = places()
+        assertEquals(
+            listOf("n1 bakery 08136001 Löwen", "n1 cafe 08136001 Löwen", "w1 school 08136000 Grundschule"), first.map { it!!.substringAfter(' ') }.sorted(),
+        )
+        assertEquals("{primary}", jdbc.queryForObject("SELECT school_types::text FROM schools", String::class.java))
+        refine()
+        assertEquals(first, places()) // also the same ids
+
+        // Trying out steps leaves everything as it is. One area leaves the others as they are
+        import(record("w1", a, "amenity" to "school", "name" to "Neu"), record("n1", b, "shop" to "bakery", "name" to "Neu"))
+        CheckSteps(typesFromName, store).run()
+        assertEquals(first, places())
+        refine("08136001")
+        assertEquals(listOf("n1 bakery 08136001 Neu", "w1 school 08136000 Grundschule"), places().map { it!!.substringAfter(' ') }.sorted())
+        refine()
+        assertEquals(listOf("n1 bakery 08136001 Neu", "w1 school 08136000 Neu"), places().map { it!!.substringAfter(' ') }.sorted())
+    }
+
+    @Test
+    fun `places get their municipality, and each source has its own`() {
+        save(areas("A", "B"))
+        val (a, b) = jdbc.query("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        val store = JdbcIntakeStore(jdbc, transaction)
+        fun place(id: String, kind: AmenityKind, at: GeoPoint, name: String? = "\"Zum, Löwen\"") = Amenity(id, kind, name, "Weg 1", at, date)
+        val doctor = place("w1", AmenityKind.DOCTOR, b, name = null)
+        fun saved() = jdbc.queryForList("SELECT concat_ws(' ', source_id, external_id, kind, municipality_key, name, address, last_edited) FROM intake_amenities ORDER BY 1", String::class.java)
+
+        assertEquals(3, store.save(listOf(place("n1", AmenityKind.BAKERY, a), place("n1", AmenityKind.CAFE, a), doctor, place("n9", AmenityKind.CAFE, GeoPoint(0.0, 0.0))), source))
+        assertEquals(
+            listOf("osm n1 bakery 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "osm n1 cafe 08136000 \"Zum, Löwen\" Weg 1 2025-12-31", "osm w1 doctor 08136001 Weg 1 2025-12-31"), saved(),
+        )
+        val other = source.copy(id = "other").also(JdbcSourceStore(JdbcClient.create(jdbc))::save)
+        store.save(listOf(place("n1", AmenityKind.BAKERY, a)), other)
+        assertEquals(2, store.save(listOf(place("n1", AmenityKind.BAKERY, a, name = "Neu"), doctor), source, StateKey("08")))
+        assertEquals(listOf("osm n1 bakery", "osm w1 doctor", "other n1 bakery"), saved().map { it!!.split(" ").take(3).joinToString(" ") })
+        // Nothing in the state: refused, the old places stay. The database refuses names of doctors as well
+        assertThrows<SuspiciousImport> { store.save(listOf(place("n1", AmenityKind.BAKERY, a)), source, StateKey("09")) }
+        assertThrows<DataAccessException> { jdbc.update("UPDATE intake_amenities SET name = 'Dr. Erika Beispiel' WHERE kind = 'doctor'") }
+        assertEquals(3, saved().size)
+    }
+
+    private fun takeIn(places: List<Amenity>) = JdbcIntakeStore(jdbc, transaction).save(places, source)
+
+    @Test
+    fun `charging stations keep their details`() {
+        save(areas("A"))
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        fun save(details: ChargingDetails) = takeIn(listOf(Amenity("1", AmenityKind.CHARGING_STATION, "A", null, at, null, details)))
+        fun saved() = jdbc.queryForList("SELECT concat_ws(' ', max_power_kw, charging_points, fast_charging, plug_types, operating_since) FROM charging_stations", String::class.java)
+        save(ChargingDetails(22.0, 2, setOf(PlugType.TYPE_2), null))
         assertEquals(listOf("22 2 f {type_2}"), saved())
-        assertEquals(Triple(0, 0, 0), save(slow))
-        assertEquals(Triple(0, 1, 0), save(fast))
-        assertEquals(Triple(0, 1, 0), save(slow, name = "B")) // both changed, counts once
-        assertEquals(Triple(1, 0, 0), save(fast, fresh = true))
+        save(ChargingDetails(150.0, 4, setOf(PlugType.TYPE_2, PlugType.CCS), date))
         assertEquals(listOf("150 4 t {type_2,ccs} 2025-12-31"), saved())
     }
 
@@ -230,31 +267,25 @@ class ImportStoresTest {
     fun `schools, doctors and hospitals keep their details`() {
         save(areas("A", "B"))
         val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key LIMIT 1") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
-        fun save(isPrivate: Boolean?) = JdbcAmenityStore(jdbc, transaction).save(
-            AmenityExtract(
-                date, null,
+        fun save(isPrivate: Boolean?) = takeIn(
                 listOf(
                     Amenity("1", AmenityKind.SCHOOL, "A", null, at, null, SchoolDetails(setOf(SchoolType.GYMNASIUM, SchoolType.PRIMARY), isPrivate)),
                     Amenity("2", AmenityKind.DOCTOR, null, null, at, null, DoctorDetails(emptySet())),
                     Amenity("3", AmenityKind.HOSPITAL, "C", null, at, null, HospitalDetails(300, 2, null, setOf("Hals-, \"Nasen\"", "Augen"))),
                     Amenity("4", AmenityKind.BAKERY, "D", null, at, null),
                 ),
-                0,
-            ),
-            source,
-        ).let { Triple(it.new, it.changed, it.missing) }
+        )
         fun row(sql: String) = jdbc.queryForObject(sql, String::class.java)
 
-        assertEquals(Triple(4, 0, 0), save(isPrivate = null))
-        assertEquals(Triple(0, 0, 0), save(isPrivate = null))
-        assertEquals("{primary,gymnasium}", row("SELECT concat_ws(' ', school_types, is_private) FROM raw_schools"))
-        assertEquals(Triple(0, 1, 0), save(isPrivate = true))
-        assertEquals("{primary,gymnasium} t", row("SELECT concat_ws(' ', school_types, is_private) FROM raw_schools"))
-        assertEquals("{}", row("SELECT specialties::text FROM raw_doctors"))
+        assertEquals(4, save(isPrivate = null))
+        assertEquals("{primary,gymnasium}", row("SELECT concat_ws(' ', school_types, is_private) FROM intake_schools"))
+        save(isPrivate = true)
+        assertEquals("{primary,gymnasium} t", row("SELECT concat_ws(' ', school_types, is_private) FROM intake_schools"))
+        assertEquals("{}", row("SELECT specialties::text FROM intake_doctors"))
         for ((view, id) in listOf("schools" to "1", "doctors" to "2", "hospitals" to "3")) {
             assertEquals(id, row("SELECT external_id FROM $view"))
         }
-        assertEquals("300 2 2 Hals-, \"Nasen\"", row("SELECT concat_ws(' ', beds, emergency_level, children_emergency_level, cardinality(departments), departments[2]) FROM raw_hospitals"))
+        assertEquals("300 2 2 Hals-, \"Nasen\"", row("SELECT concat_ws(' ', beds, emergency_level, children_emergency_level, cardinality(departments), departments[2]) FROM intake_hospitals"))
     }
 
     @Test
@@ -268,19 +299,13 @@ class ImportStoresTest {
         }
         fun school(id: String, name: String?, address: String? = null, area: Shape? = null) =
             Amenity(id, AmenityKind.SCHOOL, name, address, at, null, SchoolDetails(emptySet(), null), area, "https://$id.de")
-        val store = JdbcAmenityStore(jdbc, transaction)
-        fun import() = store.save(
-            AmenityExtract(
-                date, null,
-                listOf(
-                    school("grounds", "Klösterleschule Grundschule", area = outline(0.001)), school("building", "Klösterleschule", "Weg 1"),
-                    school("nameless", null), school("other", "Rauchbeinschule"),
-                ),
-                0,
+        fun import() = takeIn(
+            listOf(
+                school("grounds", "Klösterleschule Grundschule", area = outline(0.001)), school("building", "Klösterleschule", "Weg 1"),
+                school("nameless", null), school("other", "Rauchbeinschule"),
             ),
-            source,
-        ).let { Triple(it.new, it.changed, it.missing) }
-        assertEquals(Triple(4, 0, 0), import())
+        )
+        assertEquals(4, import())
 
         val file = folder.resolve("corrections.csv")
         fun refine(vararg corrections: String) {
@@ -296,22 +321,22 @@ class ImportStoresTest {
         // "Rauchbeinschule" lies in the same grounds with another name, so the shared entry goes
         assertEquals(listOf("building Klösterleschule Weg 1 {}", "other Rauchbeinschule {}"), schools())
 
-        jdbc.update("UPDATE raw_amenities SET location = ST_Translate(location, 0.004, 0) WHERE external_id = 'other'")
+        jdbc.update("UPDATE intake_amenities SET location = ST_Translate(location, 0.004, 0) WHERE external_id = 'other'")
         refine()
         assertEquals(refined + "other Rauchbeinschule {}", schools())
 
         // The last word has the file. A second run gives the same
-        val corrections = arrayOf("s,other,school,school_types,primary;hauptschule,website", "s,other,school,is_private,false,", "s,nameless,school,hidden,false,exists", "s,nameless,school,name,Neue Schule,sign")
+        val corrections = arrayOf("osm,other,school,school_types,primary;hauptschule,website", "osm,other,school,is_private,false,", "osm,nameless,school,hidden,false,exists", "osm,nameless,school,name,Neue Schule,sign")
         repeat(2) { refine(*corrections) }
         assertEquals(refined + "nameless Neue Schule {}" + "other Rauchbeinschule {primary,hauptschule} f", schools())
 
         assertEquals("https://other.de", jdbc.queryForObject("SELECT website FROM schools WHERE external_id = 'other'", String::class.java))
 
         // A mistake in the file changes nothing
-        val error = assertThrows<IllegalArgumentException> { refine("s,other,school,school_types,primry,") }
+        val error = assertThrows<IllegalArgumentException> { refine("osm,other,school,school_types,primry,") }
         assertEquals(true, error.message!!.contains("entry 1"))
         assertEquals(3, schools().size)
-        assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM raw_amenities", Int::class.java))
+        assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM intake_amenities", Int::class.java))
     }
 
     private val typesFromName = RefinementPlan(listOf(AssemblyLine(AmenityKind.SCHOOL).enrich(RefinedField.SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName())))
@@ -323,11 +348,11 @@ class ImportStoresTest {
         val details = mapOf(AmenityKind.SCHOOL to SchoolDetails(emptySet(), null), AmenityKind.DOCTOR to DoctorDetails(emptySet()), AmenityKind.HOSPITAL to HospitalDetails(null, null, null, emptySet()))
         assertEquals(AmenityKind.entries.filter { it.details.isNotEmpty() }.toSet(), details.keys)
         val places = details.map { (kind, detail) -> Amenity("1", kind, null, null, at, null, detail) }
-        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, places, 0), source)
+        takeIn(places)
 
         fun value(field: RefinedField) = field.allowed.lastOrNull() ?: if (field.type == ValueType.YES_NO) "true" else "7"
         val file = folder.resolve("corrections.csv")
-        val lines = details.keys.flatMap { kind -> kind.columns.map { "s,1,${kind.name.lowercase()},${it.name.lowercase()},${value(it)}," } }
+        val lines = details.keys.flatMap { kind -> kind.columns.map { "osm,1,${kind.name.lowercase()},${it.name.lowercase()},${value(it)}," } }
         Files.write(file, listOf("source_id,external_id,kind,field,value,reason") + lines)
         val store = JdbcRefinementStore(jdbc, transaction)
         RefineAmenities(RefinementPlan(details.keys.map { AssemblyLine(it) }, listOf(CorrectionsFromFile(file))), store).run()
@@ -336,15 +361,33 @@ class ImportStoresTest {
             assertEquals(kind.columns.map { if (it.type == ValueType.LIST) "{${value(it)}}" else value(it) }, kind.columns.map { place[it] }, "$kind")
         }
         // A doctor must stay without a name, and a school has no beds
-        for (wrong in listOf("s,1,doctor,name,Dr. A,", "s,1,school,beds,5,")) {
+        for (wrong in listOf("osm,1,doctor,name,Dr. A,", "osm,1,school,beds,5,")) {
             Files.write(file, listOf("source_id,external_id,kind,field,value,reason", wrong))
             assertThrows<IllegalArgumentException> { RefineAmenities(RefinementPlan(details.keys.map { AssemblyLine(it) }, listOf(CorrectionsFromFile(file))), store).run() }
         }
     }
 
     @Test
+    fun `the refined part can be created again`() {
+        save(areas("A"))
+        val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
+        val school = Amenity("1", AmenityKind.SCHOOL, "Grundschule", null, at, null, SchoolDetails(emptySet(), null))
+        takeIn(listOf(school))
+        fun refine() = RefineAmenities(typesFromName, JdbcRefinementStore(jdbc, transaction)).run()
+        fun types() = jdbc.queryForObject("SELECT school_types::text FROM schools", String::class.java)
+        refine()
+        assertEquals("{primary}", types())
+        // Like Flyway after a change in the file
+        jdbc.execute(javaClass.getResource("/db/migration/R__refined.sql")!!.readText())
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM schools", Int::class.java))
+        takeIn(listOf(school))
+        refine()
+        assertEquals("{primary}", types())
+    }
+
+    @Test
     fun `every table has a quality metric`() {
-        val tables = jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String::class.java).toSet() -
+        val tables = jdbc.queryForList("SELECT CASE table_schema WHEN 'raw' THEN 'raw.' ELSE '' END || table_name FROM information_schema.tables WHERE table_schema IN ('public', 'raw')", String::class.java).toSet() -
             NOT_MEASURED - setOf("geography_columns", "geometry_columns") // views of PostGIS
         assertEquals(tables, QUALITY_CHECKS.map { it.table }.toSet())
         // All conditions are valid SQL, and an empty table is no error
@@ -360,11 +403,11 @@ class ImportStoresTest {
             Amenity("2", AmenityKind.SCHOOL, "Schillerschule", "Weg 1", at, null, SchoolDetails(emptySet(), null)),
             Amenity("3", AmenityKind.PLAYGROUND, null, null, at, null),
         )
-        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, places, 0), source)
+        takeIn(places)
         RefineAmenities(typesFromName, JdbcRefinementStore(jdbc, transaction)).run()
         val values = JdbcQualityMeter(jdbc).measure().associate { listOf(it.key.table, it.key.group, it.key.field).joinToString(" ") to (it.filled to it.total) }
-        assertEquals(listOf(0 to 2, 1 to 2), listOf("raw_schools  school_types", "schools  school_types").map(values::get))
-        assertEquals(listOf(0 to 2, 1 to 2), listOf("raw_schools  complete", "schools  complete").map(values::get))
+        assertEquals(listOf(0 to 2, 1 to 2), listOf("intake_schools  school_types", "schools  school_types").map(values::get))
+        assertEquals(listOf(0 to 2, 1 to 2), listOf("intake_schools  complete", "schools  complete").map(values::get))
         assertEquals(listOf(1 to 2, 2 to 2), listOf("amenities school address", "amenities school complete").map(values::get))
         // A playground needs no name
         assertEquals(listOf(null, 1 to 1), listOf("amenities playground name", "amenities playground complete").map(values::get))
@@ -382,10 +425,10 @@ class ImportStoresTest {
             shop("point", "Berroth", 0), shop("building", "BERROTH", 3, "Weg 1"), shop("branch", "Berroth", 9), shop("other", "Ecker", 1),
             shop("cafe", "Berroth", 0, kind = AmenityKind.CAFE),
         )
-        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, shops, 0), source)
+        takeIn(shops)
         RefineAmenities(RefinementPlan(listOf(AmenityKind.BAKERY, AmenityKind.CAFE).map { AssemblyLine(it).resolve(MergeNearby()) }), JdbcRefinementStore(jdbc, transaction)).run()
         assertEquals(listOf("branch", "building", "cafe", "other"), jdbc.queryForList("SELECT external_id FROM amenities ORDER BY external_id", String::class.java))
-        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM raw_amenities", Int::class.java))
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM intake_amenities", Int::class.java))
 
         // Trying out steps leaves the findings as they are
         CheckSteps(typesFromName, JdbcRefinementStore(jdbc, transaction)).run()
@@ -397,7 +440,7 @@ class ImportStoresTest {
         save(areas("A"))
         val at = jdbc.queryForObject("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
         val school = Amenity("1", AmenityKind.SCHOOL, "Grundschule", null, at, null, SchoolDetails(emptySet(), null))
-        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, listOf(school), 0), source)
+        takeIn(listOf(school))
         val firstIsRunning = CountDownLatch(1)
         fun run() = RefineAmenities(typesFromName, JdbcRefinementStore(jdbc, transaction)).run(listener = object : RefiningListener {
             override fun lineFinished(result: TableResult) {
@@ -416,10 +459,10 @@ class ImportStoresTest {
         save(areas("A", "B"))
         val points = jdbc.query("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
         val places = points.mapIndexed { i, at -> Amenity("$i", AmenityKind.SCHOOL, "Schule $i", null, at, null, SchoolDetails(emptySet(), null)) }
-        JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, places, 0), source)
+        takeIn(places)
         val file = folder.resolve("corrections.csv")
         fun refine(name: String, vararg areas: String, kinds: Set<AmenityKind> = emptySet()) {
-            Files.write(file, listOf("source_id,external_id,kind,field,value,reason", "s,0,school,name,$name,", "s,1,school,name,$name,"))
+            Files.write(file, listOf("source_id,external_id,kind,field,value,reason", "osm,0,school,name,$name,", "osm,1,school,name,$name,"))
             RefineAmenities(RefinementPlan(listOf(AmenityKind.SCHOOL, AmenityKind.BAKERY).map { AssemblyLine(it) }, listOf(CorrectionsFromFile(file))), JdbcRefinementStore(jdbc, transaction)).run(RefineScope(areas.map(::AreaKey).toSet(), kinds))
         }
         fun names() = jdbc.queryForList("SELECT name FROM schools ORDER BY external_id", String::class.java)

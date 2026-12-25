@@ -39,6 +39,7 @@ class FakeStore(private val all: List<RefinableAmenity>) : RefinementStore, Refi
     override fun <T> rebuild(scope: RefineScope, work: (RefinementRun) -> T): T = work(this)
     override fun <T> tryOut(scope: RefineScope, work: (RefinementRun) -> T): T = work(this)
     override fun save(stage: Stage, step: String, order: Int, findings: List<Refinement>) { findings.mapTo(saved) { "$order ${stage.name.lowercase()} $step" to it } }
+    override fun rows(kind: AmenityKind) = all.count { it.kind == kind }.let { if (it == 0) emptyMap() else mapOf("osm" to it) }
     override fun places(kind: AmenityKind) = FakePlaces(kind) {
         all.filter { it.kind == kind }.mapNotNull { place ->
             val findings = saved.map { it.second }.filter { it.amenityId == place.id }

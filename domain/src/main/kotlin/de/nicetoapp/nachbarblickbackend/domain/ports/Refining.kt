@@ -61,6 +61,8 @@ interface RefinablePlaces {
 
 /** Reads the places and saves findings within one run */
 interface RefinementRun {
+    /** How many rows each source delivers, by the id of the source */
+    fun rows(kind: AmenityKind): Map<String, Int>
     fun places(kind: AmenityKind): RefinablePlaces
     fun save(stage: Stage, step: String, order: Int, findings: List<Refinement>)
 }

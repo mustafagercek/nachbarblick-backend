@@ -1,7 +1,11 @@
 package de.nicetoapp.nachbarblickbackend.domain.usecases.imports
 
 import de.nicetoapp.nachbarblickbackend.domain.model.*
+import de.nicetoapp.nachbarblickbackend.domain.model.RawExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
+import de.nicetoapp.nachbarblickbackend.domain.model.StateKey
 import de.nicetoapp.nachbarblickbackend.domain.ports.*
+import de.nicetoapp.nachbarblickbackend.domain.ports.RawStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -135,21 +139,22 @@ class ImportsTest {
     @Test
     fun `amenities stop below 80 percent`() {
         fun run(fetched: Int, known: Int) = ImportAmenities(
-            "amenities", source,
+            "amenities",
             object : AmenitySource {
-                override fun fetch() = AmenityExtract(
-                    LocalDate.of(2026, 12, 22), null,
-                    List(fetched) { Amenity("n$it", AmenityKind.BAKERY, null, null, GeoPoint(48.0, 10.0), null) }, 3,
-                )
+                override val source = this@ImportsTest.source
+                override val kinds = setOf(AmenityKind.BAKERY)
+                override val state = null
+                override fun fetch() = RawExtract(LocalDate.of(2026, 12, 22), List(fetched) { RawRecord("n$it", emptyMap(), GeoPoint(48.0, 10.0)) }, 3)
+                override fun interpret(records: List<RawRecord>) = emptyList<Amenity>()
             },
-            object : AmenityStore {
+            object : RawStore {
                 override fun count(source: Source) = known
-                override fun save(extract: AmenityExtract, source: Source, fresh: Boolean) = ImportResult(fetched, 0, 0)
+                override fun save(extract: RawExtract, source: Source, state: StateKey?, fresh: Boolean) = ImportResult(fetched, 0, 0)
             },
         ).run()
         assertThrows<SuspiciousImport> { run(79, known = 100) }
         assertThrows<SuspiciousImport> { run(0, known = 0) }
-        assertEquals(listOf("data of 2026-12-22", "3 without position left out"), run(80, known = 100).notes)
+        assertEquals(listOf("data of 2026-12-22", "3 without position"), run(80, known = 100).notes)
     }
 
     @Test

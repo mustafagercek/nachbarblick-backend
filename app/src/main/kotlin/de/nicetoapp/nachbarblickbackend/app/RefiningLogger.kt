@@ -12,8 +12,9 @@ import java.time.Instant
  * Shows how the assembly lines are configured, which one is running, and what each station did as soon as it is done:
  *
  * ```
- * [1/29] school, 5310 rows
- *     1 cleaning                  5310 -> 4637      no_real_school -673
+ * [1/29] school
+ *     1 intake                    5310 rows         osm 5310
+ *     2 cleaning                  5310 -> 4637      no_real_school -673
  *     ...
  * [2/29] childcare                7679 -> 7266      resolution: merge_nested -370, merge_nearby -43
  * ```
@@ -27,12 +28,15 @@ internal class RefiningLogger(private val examples: Boolean, private val print: 
 
     override fun configured(lines: List<LineOverview>) = configuration(lines).forEach(print)
 
-    override fun lineStarted(line: LineOverview, number: Int, total: Int, rows: Int) {
+    override fun lineStarted(line: LineOverview, number: Int, total: Int, rows: Map<String, Int>) {
         start = Instant.now()
         position = "[${"$number".padStart("$total".length)}/$total] ${line.kind.text}"
-        // Corrections are in every line, they do not make it a long one
-        isShort = !examples && line.stations.filter { it.stage != Stage.CORRECTION }.size <= 1
-        if (!isShort) print("$position, $rows rows")
+        // Intake and corrections are in every line, they do not make it a long one
+        isShort = !examples && line.stations.filter { it.stage != Stage.CORRECTION && it.stage != Stage.INTAKE }.size <= 1
+        if (!isShort) {
+            print(position)
+            print(intakeReport(rows))
+        }
     }
 
     override fun stepStarted(kind: AmenityKind, stage: Stage, step: String) {

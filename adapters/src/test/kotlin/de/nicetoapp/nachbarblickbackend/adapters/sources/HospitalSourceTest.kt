@@ -29,7 +29,7 @@ class HospitalSourceTest {
     @AfterEach
     fun stop() = server.stop(0)
 
-    private fun fetch() = HospitalSource(Downloads(), "http://127.0.0.1:${server.address.port}/open-data/", Duration.ZERO).fetch()
+    private fun fetch() = HospitalSource(Downloads(), "http://127.0.0.1:${server.address.port}/open-data/", Duration.ZERO).fetchAll()
 
     private fun zip(vararg entries: Pair<String, String>) = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip -> entries.forEach { (name, text) -> zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()) } }

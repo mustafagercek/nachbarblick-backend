@@ -1,23 +1,20 @@
 package de.nicetoapp.nachbarblickbackend.app
 
-import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcAmenityStore
 import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcAreaDistances
 import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcAreaStore
 import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcImportRunLog
 import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcPopulationStore
+import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcRawStore
 import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcSourceStore
 import de.nicetoapp.nachbarblickbackend.adapters.database.solarProjectStore
 import de.nicetoapp.nachbarblickbackend.adapters.database.storageProjectStore
 import de.nicetoapp.nachbarblickbackend.adapters.database.windProjectStore
+import de.nicetoapp.nachbarblickbackend.adapters.sources.ChargingStationSource
+import de.nicetoapp.nachbarblickbackend.adapters.sources.HospitalSource
 import de.nicetoapp.nachbarblickbackend.adapters.sources.MASTR
 import de.nicetoapp.nachbarblickbackend.adapters.sources.MastrBatteryStorages
 import de.nicetoapp.nachbarblickbackend.adapters.sources.MastrSolarParks
 import de.nicetoapp.nachbarblickbackend.adapters.sources.MastrWindTurbines
-import de.nicetoapp.nachbarblickbackend.adapters.sources.CHARGING_REGISTER
-import de.nicetoapp.nachbarblickbackend.adapters.sources.ChargingStationSource
-import de.nicetoapp.nachbarblickbackend.adapters.sources.HOSPITAL_ATLAS
-import de.nicetoapp.nachbarblickbackend.adapters.sources.HospitalSource
-import de.nicetoapp.nachbarblickbackend.adapters.sources.OSM
 import de.nicetoapp.nachbarblickbackend.adapters.sources.OsmAmenitySource
 import de.nicetoapp.nachbarblickbackend.adapters.sources.OsmRegion
 import de.nicetoapp.nachbarblickbackend.adapters.sources.VG250_EW
@@ -72,21 +69,25 @@ class ImportConfiguration {
         ImportBatteryStorages(MASTR, MastrBatteryStorages(mastrDownloads), distances, storageProjectStore(jdbc, transaction))
 
     @Bean
-    fun importAmenities(
-        @Value("\${nachbarblick.osm.region}") region: OsmRegion, jdbc: JdbcTemplate, transaction: TransactionTemplate,
-    ) = ImportAmenities(
-        "amenities", OSM, OsmAmenitySource(Downloads(readTimeout = Duration.ofHours(1)), region), JdbcAmenityStore(jdbc, transaction),
-    )
+    fun osmSource(@Value("\${nachbarblick.osm.region}") region: OsmRegion) = OsmAmenitySource(Downloads(readTimeout = Duration.ofHours(1)), region)
 
     @Bean
-    fun importChargingStations(jdbc: JdbcTemplate, transaction: TransactionTemplate) = ImportAmenities(
-        "charging_stations", CHARGING_REGISTER, ChargingStationSource(Downloads()), JdbcAmenityStore(jdbc, transaction),
-    )
+    fun chargingStationSource() = ChargingStationSource(Downloads())
 
     @Bean
-    fun importHospitals(jdbc: JdbcTemplate, transaction: TransactionTemplate) = ImportAmenities(
-        "hospitals", HOSPITAL_ATLAS, HospitalSource(Downloads()), JdbcAmenityStore(jdbc, transaction),
-    )
+    fun hospitalSource() = HospitalSource(Downloads())
+
+    @Bean
+    fun importAmenities(source: OsmAmenitySource, store: JdbcRawStore) = ImportAmenities("amenities", source, store)
+
+    @Bean
+    fun importChargingStations(source: ChargingStationSource, store: JdbcRawStore) = ImportAmenities("charging_stations", source, store)
+
+    @Bean
+    fun importHospitals(source: HospitalSource, store: JdbcRawStore) = ImportAmenities("hospitals", source, store)
+
+    @Bean
+    fun rawStore(jdbc: JdbcTemplate, transaction: TransactionTemplate) = JdbcRawStore(jdbc, transaction)
 
     @Bean
     fun runImports(importers: List<Importer>, jdbc: JdbcClient) =

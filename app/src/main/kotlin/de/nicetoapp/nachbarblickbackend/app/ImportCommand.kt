@@ -15,17 +15,18 @@ import org.springframework.context.ApplicationContext
 import java.time.Duration
 import java.time.Instant
 
-private const val USAGE = "Usage: import [--only areas,population,wind_turbines,solar_parks,battery_storages,amenities,charging_stations,hospitals] [--fresh]"
+private const val USAGE = "Usage: import [--only areas,population,wind_turbines,solar_parks,battery_storages,amenities,charging_stations,hospitals] [--fresh] [--raw-only]"
 
-internal data class ImportOptions(val only: Set<String> = emptySet(), val fresh: Boolean = false)
+internal data class ImportOptions(val only: Set<String> = emptySet(), val fresh: Boolean = false, val rawOnly: Boolean = false)
 
-/** `--only areas,population` or `--only=areas`, without it all importers. `--fresh`: delete their data first */
+/** `--only areas,population` or `--only=areas`, without it all importers. `--fresh`: delete their data first. `--raw-only`: refine nothing */
 internal fun parseImportOptions(args: List<String>): ImportOptions {
     var options = ImportOptions()
     val rest = args.flatMap { if (it.startsWith("--only=")) listOf("--only", it.removePrefix("--only=")) else listOf(it) }.iterator()
     while (rest.hasNext()) {
         options = when (rest.next()) {
             "--fresh" -> options.copy(fresh = true)
+            "--raw-only" -> options.copy(rawOnly = true)
             "--only" -> {
                 val names = if (rest.hasNext()) rest.next().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet() else emptySet()
                 require(names.isNotEmpty()) { USAGE }
@@ -73,6 +74,10 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
     val start = Instant.now()
     val outcomes = context.getBean(RunImports::class.java).run(options.only, options.fresh, ImportLogger(log))
     val failed = outcomes.filterIsInstance<ImportOutcome.Failed>().map { it.importer }.toMutableList()
+    if (options.rawOnly) {
+        if (failed.isEmpty()) log.info("All raw data is in after {}. Next: scripts/refine.sh", since(start)) else log.error("Done in {}, but failed: {}", since(start), failed.joinToString())
+        return failed.isEmpty()
+    }
     val amenityImporters = context.getBeansOfType(ImportAmenities::class.java).values.map { it.name }
     if (outcomes.any { it is ImportOutcome.Ok && it.importer in amenityImporters } && !refine(context)) failed += "refine"
     if (!quality(context, save = failed.isEmpty())) failed += "quality"

@@ -32,6 +32,7 @@ internal fun schoolDetails(tags: Map<String, String>): SchoolDetails {
 
 /** About 70 % have a tag. Otherwise the name or description can help, "Kinderarztpraxis". They are not kept */
 internal fun doctorDetails(tags: Map<String, String>): DoctorDetails {
+    tags[OUR_SPECIALTIES]?.let { ours -> return DoctorDetails(ours.split(';').map { DoctorSpecialty.valueOf(it.uppercase()) }.toSet()) }
     val tagged = tags["healthcare:speciality"].orEmpty().split(';', ',').mapNotNull { SPECIALTIES[it.trim().lowercase()] }.flatten().toSet()
     return DoctorDetails(
         tagged.ifEmpty {

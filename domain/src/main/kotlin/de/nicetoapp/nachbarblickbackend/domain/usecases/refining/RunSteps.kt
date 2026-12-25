@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.HIDDEN
+import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.model.details
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementRun
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
@@ -28,7 +29,12 @@ private fun runLine(line: LineOverview, number: Int, total: Int, steps: List<Ref
     var current = places.all()
     val source = current.associateBy { it.id }
     val before = count(kind, current)
-    listener.lineStarted(line, number, total, before.total)
+    val rows = run.rows(kind)
+    line.stations.firstOrNull { it.stage == Stage.INTAKE }?.let { intake ->
+        val unknown = rows.keys - intake.steps.toSet()
+        require(unknown.isEmpty()) { "$kind also comes from $unknown, but its assembly line has only ${intake.steps}" }
+    }
+    listener.lineStarted(line, number, total, rows)
     val checks = mutableListOf<StepCheck>()
     steps.forEachIndexed { order, step ->
         listener.stepStarted(kind, step.stage, step.name)

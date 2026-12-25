@@ -2,6 +2,9 @@ package de.nicetoapp.nachbarblickbackend.domain.model
 
 /** The stations of the assembly line, in their order. Each has its own interface in ports/Refining.kt and its own folder in usecases/refining */
 enum class Stage {
+    /** Data integration: which sources deliver this kind? Brings their rows into one form */
+    INTAKE,
+
     /** Data cleaning: which rows are no place of their kind? */
     CLEANING,
 
@@ -22,7 +25,7 @@ enum class ValueType { TEXT, YES_NO, NUMBER, LIST }
  * What a step can say about a place. HIDDEN and DUPLICATE_OF are about the whole row, the others about one column.
  * [allowed]: the only valid values in their order, empty = any.
  *
- * For a new column: add it here and in [details], and let the view in V1__init.sql use the finding. A test checks the view.
+ * For a new column: add it here and in [details], and let the view in R__refined.sql use the finding. A test checks the view.
  */
 enum class RefinedField(val type: ValueType, val allowed: List<String> = emptyList()) {
     HIDDEN(ValueType.YES_NO), DUPLICATE_OF(ValueType.TEXT),

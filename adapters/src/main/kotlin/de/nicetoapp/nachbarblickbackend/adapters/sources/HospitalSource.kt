@@ -2,10 +2,11 @@ package de.nicetoapp.nachbarblickbackend.adapters.sources
 
 import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
 import de.nicetoapp.nachbarblickbackend.domain.model.Amenity
-import de.nicetoapp.nachbarblickbackend.domain.model.AmenityExtract
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.GeoPoint
 import de.nicetoapp.nachbarblickbackend.domain.model.HospitalDetails
+import de.nicetoapp.nachbarblickbackend.domain.model.RawExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.domain.ports.AmenitySource
 import org.w3c.dom.Element
@@ -42,7 +43,11 @@ class HospitalSource(
     private val pause: Duration = Duration.ofSeconds(15), // their robots.txt asks for it
 ) : AmenitySource {
 
-    override fun fetch(): AmenityExtract {
+    override val source = HOSPITAL_ATLAS
+    override val kinds = setOf(AmenityKind.HOSPITAL)
+    override val state = null
+
+    override fun fetch(): RawExtract {
         val (link, date) = LINK.findAll(downloads.text(pageUrl))
             .map { it.groupValues[1] to LocalDate.parse(it.groupValues[2], DateTimeFormatter.BASIC_ISO_DATE) }
             .maxByOrNull { it.second } ?: throw IOException("No link to the export on $pageUrl")
@@ -50,9 +55,8 @@ class HospitalSource(
         try {
             Thread.sleep(pause.toMillis())
             downloads.toFile(URI(pageUrl).resolve(link).toString(), file)
-            val locations = read(file)
-            val places = locations.mapNotNull(::toAmenity)
-            return AmenityExtract(date, state = null, places, withoutPosition = locations.size - places.size)
+            val locations = read(file).map(::toRecord)
+            return RawExtract(date, locations, withoutPosition = locations.count { it.location == null })
         } finally {
             file.deleteIfExists()
         }
@@ -68,24 +72,34 @@ class HospitalSource(
         zip.getInputStream(entry).use { factory.newDocumentBuilder().parse(it) }.documentElement.all("Standort")
     }
 
-    private fun toAmenity(location: Element): Amenity? {
+    /** Under the names of the attributes in the export. Those about contact persons are left out */
+    private fun toRecord(location: Element): RawRecord {
         val contact = location.all("StandortKontaktDaten").single()
+        val beds = location.all("StandortStrukturDaten").firstOrNull()
         val emergency = location.all("StandortNotfallversorgung").firstOrNull()
-        val lat = contact.getAttribute("Breitengrad").replace(',', '.').toDoubleOrNull() ?: return null
-        val lon = contact.getAttribute("Laengengrad").replace(',', '.').toDoubleOrNull() ?: return null
-        return Amenity(
-            externalId = contact.getAttribute("STOID"),
+        val values = listOf("Name", "Strasse", "Breitengrad", "Laengengrad").associateWith { contact.getAttribute(it) } +
+            mapOf("AnzahlBetten" to beds?.getAttribute("AnzahlBetten"), "Stufe" to emergency?.getAttribute("Stufe"), "Kinder" to emergency?.getAttribute("Kinder")) +
+            ("Fachabteilungen" to location.all("Fachabteilung").joinToString(SEPARATOR) { it.getAttribute("Bezeichnung").trim() })
+        fun number(name: String) = values[name]?.replace(',', '.')?.toDoubleOrNull()
+        val position = number("Breitengrad")?.let { lat -> number("Laengengrad")?.let { lon -> GeoPoint(lat, lon) } }
+        return RawRecord(contact.getAttribute("STOID"), values.mapNotNull { (name, value) -> value?.trim()?.ifEmpty { null }?.let { name to it } }.toMap(), position)
+    }
+
+    override fun interpret(records: List<RawRecord>): List<Amenity> = records.filter { it.location != null }.map { hospital ->
+        val values = hospital.values
+        Amenity(
+            externalId = hospital.externalId,
             kind = AmenityKind.HOSPITAL,
-            name = contact.getAttribute("Name").trim().ifEmpty { null },
-            address = contact.getAttribute("Strasse").trim().ifEmpty { null },
-            location = GeoPoint(lat, lon),
+            name = values["Name"],
+            address = values["Strasse"],
+            location = hospital.location!!,
             lastEdited = null, // the export does not say
             details = HospitalDetails(
-                beds = location.all("StandortStrukturDaten").firstOrNull()?.getAttribute("AnzahlBetten")?.toIntOrNull(),
-                emergencyLevel = emergency?.getAttribute("Stufe")?.toIntOrNull()?.takeIf { it in 0..3 },
-                childrenEmergencyLevel = emergency?.getAttribute("Kinder")?.toIntOrNull()?.takeIf { it in 0..3 },
+                beds = values["AnzahlBetten"]?.toIntOrNull(),
+                emergencyLevel = values["Stufe"]?.toIntOrNull()?.takeIf { it in 0..3 },
+                childrenEmergencyLevel = values["Kinder"]?.toIntOrNull()?.takeIf { it in 0..3 },
                 // "Innere Medizin/Schwerpunkt Kardiologie" is Innere Medizin
-                departments = location.all("Fachabteilung").map { it.getAttribute("Bezeichnung").substringBefore('/').trim() }
+                departments = values["Fachabteilungen"].orEmpty().split(SEPARATOR).map { it.substringBefore('/').trim() }
                     .filter { it.isNotEmpty() && !it.startsWith("Sonstige") }.toSet(),
             ),
         )
@@ -94,6 +108,7 @@ class HospitalSource(
     private fun Element.all(tag: String) = getElementsByTagName(tag).let { found -> List(found.length) { found.item(it) as Element } }
 
     private companion object {
+        const val SEPARATOR = " | "
         val LINK = Regex("""href="([^"]*Datenexport_(\d{8})\.zip)"""")
     }
 }

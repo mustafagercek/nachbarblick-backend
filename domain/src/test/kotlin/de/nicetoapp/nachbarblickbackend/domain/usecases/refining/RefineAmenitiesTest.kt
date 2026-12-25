@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.cleaning.HideNoRealSchools
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolIsPrivateFromName
@@ -14,6 +15,7 @@ import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.use
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNearby
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class RefineAmenitiesTest {
     @Test
@@ -40,13 +42,13 @@ class RefineAmenitiesTest {
             override fun configured(lines: List<LineOverview>) {
                 events += lines.map { line -> "${line.kind}: " + line.stations.joinToString { "${it.stage} ${it.column} ${it.steps}" } }
             }
-            override fun lineStarted(line: LineOverview, number: Int, total: Int, rows: Int) { events += "$number/$total ${line.kind} $rows" }
+            override fun lineStarted(line: LineOverview, number: Int, total: Int, rows: Map<String, Int>) { events += "$number/$total ${line.kind} $rows" }
             override fun stageFinished(stage: Stage, steps: List<StepCheck>) { events += "$stage ${steps.map { it.step }}" }
             override fun lineFinished(result: TableResult) { events += "${result.before.total} -> ${result.after.total}" }
         }
         val plan = RefinementPlan(
             listOf(
-                AssemblyLine(AmenityKind.SCHOOL).clean(HideNoRealSchools())
+                AssemblyLine(AmenityKind.SCHOOL).intake(source("osm")).clean(HideNoRealSchools())
                     .enrich(SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName()).enrich(IS_PRIVATE, WhatTheSourceSays, SchoolIsPrivateFromName()),
                 AssemblyLine(AmenityKind.BAKERY),
             ),
@@ -54,10 +56,21 @@ class RefineAmenitiesTest {
         RefineAmenities(plan, FakeStore(listOf(school(1, null), school(2, "Remsgymnasium")))).run(listener = listener)
         assertEquals(
             listOf(
-                "SCHOOL: CLEANING null [no_real_school], ENRICHMENT SCHOOL_TYPES [source, from_name], ENRICHMENT IS_PRIVATE [source, from_name]", "BAKERY: ",
-                "1/2 SCHOOL 2", "CLEANING [no_real_school]", "ENRICHMENT [school_types_from_name, is_private_from_name]", "2 -> 1", "2/2 BAKERY 0", "0 -> 0",
+                "SCHOOL: INTAKE null [osm], CLEANING null [no_real_school], ENRICHMENT SCHOOL_TYPES [source, from_name], ENRICHMENT IS_PRIVATE [source, from_name]", "BAKERY: ",
+                "1/2 SCHOOL {osm=2}", "CLEANING [no_real_school]", "ENRICHMENT [school_types_from_name, is_private_from_name]", "2 -> 1", "2/2 BAKERY {}", "0 -> 0",
             ),
             events,
         )
+    }
+
+    private fun source(id: String) = Source(id, id, "https://example.org", "free", id)
+
+    @Test
+    fun `rows of a source that is not configured are an error`() {
+        fun run(vararg sources: String) = RefineAmenities(
+            RefinementPlan(listOf(AssemblyLine(AmenityKind.SCHOOL).intake(*sources.map(::source).toTypedArray()))), FakeStore(listOf(school(1, "A"))),
+        ).run()
+        assertEquals(1, run("osm", "kultus-bw").size) // one that has not delivered yet is fine
+        assertEquals(true, assertThrows<IllegalArgumentException> { run("kultus-bw") }.message!!.contains("osm"))
     }
 }

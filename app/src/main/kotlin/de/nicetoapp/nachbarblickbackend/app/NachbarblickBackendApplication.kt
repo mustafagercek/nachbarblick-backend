@@ -9,7 +9,7 @@ import kotlin.system.exitProcess
 @SpringBootApplication
 class NachbarblickBackendApplication
 
-/** Without arguments: the API. `import [--only areas,population] [--fresh]`: runs the imports and ends. `refine [schools] [08136065]`: only refines the places. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right */
+/** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065]`: only refines the places. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right */
 fun main(args: Array<String>) {
     val command = args.firstOrNull()
     if (command == "import" || command == "refine" || command == "quality" || command == "check-steps") {

@@ -40,9 +40,9 @@ class NachbarblickBackendApplicationTests {
 
     @Test
     fun `starts, creates all tables and knows the importers`() {
-        val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
+        val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
             .query(Int::class.java).single()
-        assertEquals(21, tables)
+        assertEquals(24, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
         assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
     }
@@ -79,7 +79,7 @@ class NachbarblickBackendApplicationTests {
             val line = LineOverview(table.kind, stations.toList())
             with(RefiningLogger(examples = false) { add(it.trim().replace(Regex(" +"), " ")) }) {
                 configured(listOf(line, LineOverview(AmenityKind.BAKERY, emptyList())))
-                lineStarted(line, 1, 12, table.before.total)
+                lineStarted(line, 1, 12, mapOf("osm" to table.before.total))
                 table.steps.groupBy { it.stage }.forEach { (stage, steps) -> stageFinished(stage, steps) }
                 lineFinished(table)
             }
@@ -89,8 +89,8 @@ class NachbarblickBackendApplicationTests {
         assertEquals(
             listOf(
                 "Assembly lines: raw rows -> cleaning -> enrichment -> finished rows",
-                "school", "1 cleaning no_real_school", "2 enrichment school_types: source > from_name", "bakery", "nothing to do", "a > b: b is only asked if a has no answer",
-                "[ 1/12] school, 100 rows", "1 cleaning 100 -> 80 no_real_school -20", "2 enrichment 12.5 % -> 50.0 % school_types: from_name +30 (95.0 % right)",
+                "school", "2 cleaning no_real_school", "3 enrichment school_types: source > from_name", "bakery", "nothing to do", "a > b: b is only asked if a has no answer",
+                "[ 1/12] school", "1 intake 100 rows osm 100", "2 cleaning 100 -> 80 no_real_school -20", "3 enrichment 12.5 % -> 50.0 % school_types: from_name +30 (95.0 % right)",
                 "= result 100 -> 80 rows", "10.0 % -> 50.0 % school_types", "done in 0 s",
             ),
             log(table, cleaning, types),
@@ -114,6 +114,7 @@ class NachbarblickBackendApplicationTests {
         assertEquals(ImportOptions(), parseImportOptions(emptyList()))
         assertEquals(ImportOptions(setOf("areas", "population")), parseImportOptions(listOf("--only", "areas,population")))
         assertEquals(ImportOptions(setOf("areas"), fresh = true), parseImportOptions(listOf("--fresh", "--only=areas")))
+        assertEquals(ImportOptions(setOf("areas"), rawOnly = true), parseImportOptions(listOf("--raw-only", "--only", "areas")))
         for (wrong in listOf(listOf("--onyl", "areas"), listOf("--only"), listOf("--only="), listOf("areas"))) {
             assertThrows<IllegalArgumentException> { parseImportOptions(wrong) }
         }

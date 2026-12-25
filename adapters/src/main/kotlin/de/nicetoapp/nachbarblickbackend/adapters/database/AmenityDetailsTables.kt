@@ -6,7 +6,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.DoctorDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.HospitalDetails
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolDetails
 
-/** In the database with raw_ in front. [columns]: name and type, without amenity_id */
+/** In the database with intake_ in front. [columns]: name and type, without amenity_id */
 internal enum class DetailsTable(vararg val columns: Pair<String, String>) {
     CHARGING_STATIONS("max_power_kw" to "float8", "charging_points" to "integer", "plug_types" to "text[]", "operating_since" to "date"),
     SCHOOLS("school_types" to "text[]", "is_private" to "boolean"),
@@ -28,10 +28,10 @@ internal val AmenityDetails.values: List<Any?>
         is ChargingDetails -> listOf(maxPowerKw, points, names(plugs), operatingSince)
         is SchoolDetails -> listOf(names(types), isPrivate)
         is DoctorDetails -> listOf(names(specialties))
-        is HospitalDetails -> listOf(beds, emergencyLevel, childrenEmergencyLevel, array(departments.sorted()))
+        is HospitalDetails -> listOf(beds, emergencyLevel, childrenEmergencyLevel, textArray(departments.sorted()))
     }
 
-private fun names(values: Set<Enum<*>>) = array(values.sortedBy { it.ordinal }.map { it.name.lowercase() })
+private fun names(values: Set<Enum<*>>) = textArray(values.sortedBy { it.ordinal }.map { it.name.lowercase() })
 
-private fun array(values: List<String>) =
+internal fun textArray(values: List<String>) =
     values.joinToString(",", "{", "}") { "\"${it.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
