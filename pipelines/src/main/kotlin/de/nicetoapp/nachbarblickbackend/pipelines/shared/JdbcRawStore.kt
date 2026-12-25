@@ -12,6 +12,8 @@ import java.util.HexFormat
 /** All tables in the schema raw have the same columns. Saves what a source delivers without interpreting it */
 class JdbcRawStore(private val jdbc: JdbcTemplate, private val transaction: TransactionTemplate) : RawStore {
 
+    override fun hasRows(table: String): Boolean = jdbc.queryForObject("SELECT EXISTS (SELECT FROM $table)", Boolean::class.java)!!
+
     override fun count(table: String): Int = jdbc.queryForObject("SELECT count(*) FROM $table WHERE missing_since IS NULL", Int::class.java)!!
 
     override fun save(extract: RawExtract, table: String, fresh: Boolean): ImportResult = transaction.execute {

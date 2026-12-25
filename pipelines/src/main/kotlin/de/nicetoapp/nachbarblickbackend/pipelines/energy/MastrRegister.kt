@@ -6,6 +6,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.SolarKind
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.energy.RegisteredPlant.Phase
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.Interpreter
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RawExtract
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RawRecord
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RawSource
@@ -36,10 +37,10 @@ val MASTR = Source(
  * - **No municipality key** (1,920 wind, 10 solar, 35 storage): at sea, abroad, or only the 5 digits of the
  *   district. Left out here and only counted.
  * - **Municipality key we do not know** (196 wind, 65 solar): probably municipalities that have merged since.
- *   Left out by the importer and noted in import_issues. Idea, not built: find the municipality by the
+ *   Left out by the pipeline and noted in import_issues. Idea, not built: find the municipality by the
  *   coordinates, and accept it only if the state (first 2 digits) is the same.
  * - **Coordinates contradict the municipality** (767 wind, 318 solar, 12 storage): more than 10 km outside its
- *   boundary, some even in the North Sea. The importer keeps plant and municipality, drops the coordinates and
+ *   boundary, some even in the North Sea. The pipeline keeps plant and municipality, drops the coordinates and
  *   notes it in import_issues. We trust the municipality more, but cannot know which of the two is wrong.
  * - **Capacity of batteries** is sometimes entered in MWh instead of kWh. Impossible values become null.
  * - **Area of solar parks** is only known for about half of those on open land.
@@ -53,7 +54,7 @@ abstract class MastrRegister<D>(
     /** One query each. They must not overlap */
     private val filters: List<String>,
     final override val table: String,
-) : RawSource {
+) : RawSource, Interpreter<RegisterExtract<D>> {
     final override val source = MASTR
     private val json = JsonMapper()
 
@@ -79,7 +80,7 @@ abstract class MastrRegister<D>(
         return values["MaStRNummer"]?.let { RawRecord(it, kept, location) }
     }
 
-    fun interpret(records: List<RawRecord>): RegisterExtract<D> {
+    override fun interpret(records: List<RawRecord>): RegisterExtract<D> {
         val (inside, outside) = records.map { it to municipality(it.values) }.partition { it.second != null }
         return RegisterExtract(inside.mapNotNull { (record, municipality) -> toPlant(record, municipality!!) }, outside.size)
     }

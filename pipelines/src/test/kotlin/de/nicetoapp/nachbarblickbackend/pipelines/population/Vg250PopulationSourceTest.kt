@@ -73,7 +73,7 @@ class Vg250PopulationSourceTest {
             Triple("08136003", "4", "-9999"),
             Triple("08136088", "2", "1"),
         ))
-        val year = source.interpret(source.fetch().records).single()
+        val year = Vg250Population.interpret(source.fetch().records).single()
         assertEquals(LocalDate.of(2010, 12, 31), year.date)
         assertEquals(mapOf("08136088" to 66113, "08136002" to null, "08136003" to null), year.totals.mapKeys { it.key.value })
     }

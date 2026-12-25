@@ -1,5 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.areas
 
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
 import org.locationtech.jts.coverage.CoverageSimplifier
 import org.locationtech.jts.coverage.CoverageUnion
@@ -8,7 +9,7 @@ import org.locationtech.jts.coverage.CoverageUnion
 object SimplifyBoundaries : PipelineStep<Areas> {
     override val name = "simplify_boundaries"
 
-    override fun refine(data: Areas): Areas {
+    override fun refine(data: Areas, report: PipelineReport): Areas {
         // All together, otherwise gaps appear between neighbours
         val simplified = CoverageSimplifier.simplify(data.municipalities.map { it.shapes.boundary.toGeometry() }.toTypedArray(), TOLERANCE_M)
         val byDistrict = data.municipalities.map { it.key.district }.zip(simplified).groupBy({ it.first }, { it.second })

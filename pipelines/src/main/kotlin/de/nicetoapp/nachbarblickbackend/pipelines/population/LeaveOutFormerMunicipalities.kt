@@ -1,0 +1,20 @@
+package de.nicetoapp.nachbarblickbackend.pipelines.population
+
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
+
+/**
+ * Keeps only municipalities that still exist, there is no boundary for the others.
+ *
+ * Known gap: if one was merged into another, its residents are missing there in the years before. The other one then seems to grow in one year.
+ */
+class LeaveOutFormerMunicipalities(private val store: PopulationStore) : PipelineStep<List<PopulationYear>> {
+    override val name = "leave_out_former_municipalities"
+
+    override fun refine(data: List<PopulationYear>, report: PipelineReport): List<PopulationYear> {
+        val today = store.municipalityKeys()
+        val former = data.flatMap { it.totals.keys }.toSet() - today
+        report.note("${former.size} former municipalities left out")
+        return data.map { it.copy(totals = it.totals.filterKeys(today::contains)) }
+    }
+}

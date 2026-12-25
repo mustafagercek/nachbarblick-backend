@@ -17,7 +17,6 @@ import de.nicetoapp.nachbarblickbackend.pipelines.quality.QualityValue
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.BuildTables
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Pipeline
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RunImports
-import de.nicetoapp.nachbarblickbackend.pipelines.shared.TablePipeline
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -61,8 +60,8 @@ class NachbarblickBackendApplicationTests {
     fun `pipelines name real tables, and what they need is downloaded`() {
         val real = jdbc.sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").query(String::class.java).set()
         val steps = pipelines.flatMap { it.tables }
-        assertEquals(emptySet<String>(), steps.map { it.table }.toSet() - pipelines.flatMap { it.downloads }.map { it.table }.toSet())
-        assertEquals(emptySet<String>(), steps.map { it.importer }.filterIsInstance<TablePipeline<*>>().flatMap { it.to }.toSet() - real)
+        assertEquals(emptySet<String>(), steps.map { it.from }.toSet() - pipelines.flatMap { it.downloads }.map { it.table }.toSet())
+        assertEquals(emptySet<String>(), steps.flatMap { it.needs + it.to }.toSet() - real)
     }
 
     @Test

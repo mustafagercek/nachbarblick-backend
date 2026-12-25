@@ -1,60 +1,75 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.shared
 
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
+import de.nicetoapp.nachbarblickbackend.pipelines.places.AssemblyLine
 import kotlin.time.measureTimedValue
 
 /**
  * The way of one data set from its raw table to the finished tables:
  *
  * ```
- * from -> interpret -> refine -> check -> saveTo
+ * from -> needs -> interpret -> refine -> build -> check -> saveTo
  * ```
  *
+ * [Draft.refine], [Draft.build] and [Draft.check] run in the order in which they are written, all but interpret are optional.
  * Places have an AssemblyLine instead: there several rules can answer the same question, so each answer is kept with its reason.
  */
-class TablePipeline<T> private constructor(private val draft: Draft<T>, val to: List<String>, private val save: (T) -> ImportResult) : Importer {
-    override val name = draft.start.name
-    override val source = draft.start.source
+class TablePipeline<T> private constructor(
+    private val draft: Draft<T>, val to: List<String>, override val canStartFresh: Boolean, private val save: (T, Boolean) -> ImportResult,
+) : Importer {
+    private val start = draft.start
+    override val name = start.name
+    override val source = start.source
 
     /** The raw table */
-    val from = draft.start.from
+    val from = start.from
 
-    /** Other data can refer to these tables, so they are updated and never emptied */
-    override val canStartFresh = false
+    /** Finished tables that must be filled before */
+    val needs = draft.needs
 
-    override fun run(fresh: Boolean): ImportResult = with(draft) {
-        val log = start.log
-        log("${start.from} -> ${(listOf("interpret") + steps.map { it.name }).joinToString(" -> ")} -> ${to.joinToString()}")
-        val interpreted = timed("interpret", log) { interpreter.interpret(start.raw.read(start.from)) }
-        val refined = steps.fold(interpreted) { data, step -> timed(step.name, log) { step.refine(data) } }
-        checks.forEach { it.check(refined) }
-        save(refined)
-    }
-
-    private fun <R> timed(step: String, log: (String) -> Unit, run: () -> R): R {
-        val (result, time) = measureTimedValue(run)
-        log("$step: ${time.inWholeMilliseconds} ms")
-        return result
+    override fun run(fresh: Boolean): ImportResult {
+        start.log("$from -> ${draft.steps.joinToString(" -> ")} -> ${to.joinToString()}")
+        needs.find { !start.raw.hasRows(it) }?.let { throw SuspiciousImport("$name needs the table $it, and that is empty") }
+        val report = PipelineReport()
+        val result = save(draft.produce(report), fresh)
+        return result.copy(notes = result.notes + report.notes, issues = result.issues + report.issues)
     }
 
     /** [log]: is told about each step */
     class Start internal constructor(
         internal val name: String, internal val source: Source, internal val raw: RawStore, internal val from: String, internal val log: (String) -> Unit,
+        private val needs: List<String> = emptyList(),
     ) {
-        fun <T> interpret(interpreter: Interpreter<T>) = Draft(this, interpreter, emptyList(), emptyList())
+        /** Finished tables that a step looks into */
+        fun needs(vararg tables: String) = Start(name, source, raw, from, log, needs + tables)
+
+        fun <T> interpret(interpreter: Interpreter<T>): Draft<T> =
+            Draft(this, needs, listOf("interpret")) { timed("interpret") { interpreter.interpret(raw.read(from)) } }
+
+        internal fun <R> timed(step: String, run: () -> R): R {
+            val (result, time) = measureTimedValue(run)
+            log("$step: ${time.inWholeMilliseconds} ms")
+            return result
+        }
     }
 
-    /** Not finished until it says where to save */
+    /** Not finished until it says where to save. [produce]: runs everything up to here */
     class Draft<T> internal constructor(
-        internal val start: Start, internal val interpreter: Interpreter<T>, internal val steps: List<PipelineStep<T>>, internal val checks: List<PipelineCheck<T>>,
+        internal val start: Start, internal val needs: List<String>, internal val steps: List<String>, internal val produce: (PipelineReport) -> T,
     ) {
-        /** In this order */
-        fun refine(vararg next: PipelineStep<T>) = Draft(start, interpreter, steps + next, checks)
+        fun refine(vararg next: PipelineStep<T>): Draft<T> = next.fold(this) { draft, step -> draft.then(step.name) { data, report -> step.refine(data, report) } }
 
-        fun check(vararg next: PipelineCheck<T>) = Draft(start, interpreter, steps, checks + next)
+        fun <R> build(builder: PipelineBuilder<T, R>): Draft<R> = then(builder.name) { data, report -> builder.build(data, report) }
 
-        /** [tables]: all that [save] writes to */
-        fun saveTo(vararg tables: String, save: (T) -> ImportResult) = TablePipeline(this, tables.toList(), save)
+        fun check(check: PipelineCheck<T>): Draft<T> = Draft(start, needs, steps) { report -> produce(report).also(check::check) }
+
+        /** [tables]: all that [save] writes to. [canStartFresh]: false if other data refers to them. [save]: is also told whether to start fresh */
+        fun saveTo(vararg tables: String, canStartFresh: Boolean = true, save: (T, Boolean) -> ImportResult) = TablePipeline(this, tables.toList(), canStartFresh, save)
+
+        private fun <R> then(name: String, run: (T, PipelineReport) -> R) = Draft(start, needs, steps + name) { report ->
+            val data = produce(report)
+            start.timed(name) { run(data, report) }
+        }
     }
 
     companion object {

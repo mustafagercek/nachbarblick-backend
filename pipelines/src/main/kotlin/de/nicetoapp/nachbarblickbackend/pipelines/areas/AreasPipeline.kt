@@ -1,7 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.areas
 
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.AREAS
-import de.nicetoapp.nachbarblickbackend.pipelines.shared.BuildStep
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.JdbcRawStore
@@ -28,7 +27,7 @@ class AreasPipeline {
     @Order(1)
     fun areas(raw: JdbcRawStore, jdbc: JdbcTemplate, transaction: TransactionTemplate) = Pipeline(
         downloads = listOf(DownloadRaw(AREAS, source, raw)),
-        tables = listOf(BuildStep(tables(raw, JdbcAreaStore(jdbc, transaction)))),
+        tables = listOf(tables(raw, JdbcAreaStore(jdbc, transaction))),
     )
 
     private fun tables(raw: JdbcRawStore, store: JdbcAreaStore) = TablePipeline
@@ -36,5 +35,5 @@ class AreasPipeline {
         .interpret(Vg250Areas)
         .refine(SimplifyBoundaries, SetLabelPoints)
         .check(EnoughMunicipalities(store))
-        .saveTo("districts", "municipalities") { store.save(it, source.source, ::initialStatus) }
+        .saveTo("districts", "municipalities", canStartFresh = false) { areas, _ -> store.save(areas, source.source, ::initialStatus) }
 }

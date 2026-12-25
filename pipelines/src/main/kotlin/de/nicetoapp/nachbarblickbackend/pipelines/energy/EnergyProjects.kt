@@ -38,7 +38,7 @@ data class RegisteredPlant<D>(
 }
 
 /** [withoutMunicipality]: how many were left out, at sea or abroad */
-class RegisterExtract<D>(val plants: List<RegisteredPlant<D>>, val withoutMunicipality: Int)
+data class RegisterExtract<D>(val plants: List<RegisteredPlant<D>>, val withoutMunicipality: Int)
 
 /** Plants that belong together, e.g. a wind park */
 data class EnergyProject<D>(

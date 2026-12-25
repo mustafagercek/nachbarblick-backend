@@ -17,11 +17,6 @@ import de.nicetoapp.nachbarblickbackend.pipelines.areas.EnoughMunicipalities
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.MunicipalityData
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.initialStatus
 import de.nicetoapp.nachbarblickbackend.pipelines.places.Amenity
-import de.nicetoapp.nachbarblickbackend.pipelines.population.BuildPopulation
-import de.nicetoapp.nachbarblickbackend.pipelines.population.PopulationCount
-import de.nicetoapp.nachbarblickbackend.pipelines.population.PopulationSource
-import de.nicetoapp.nachbarblickbackend.pipelines.population.PopulationStore
-import de.nicetoapp.nachbarblickbackend.pipelines.population.PopulationYear
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -100,10 +95,10 @@ class ImportsTest {
         List(municipalities) { MunicipalityData(MunicipalityKey("08136%03d".format(it)), "M", MunicipalityType.TOWN, null, shapes, shape) },
     )
 
-    private fun importAreas(fetched: Int, store: AreaStore) = TablePipeline.from("raw.a", AREAS, source, FakeRaw(emptyMap()))
+    private fun importAreas(fetched: Int, store: AreaStore) = TablePipeline.from("raw.a", AREAS, source, FakeRaw())
         .interpret { areas(fetched) }
         .check(EnoughMunicipalities(store))
-        .saveTo("districts") { store.save(it, source, ::initialStatus) }
+        .saveTo("districts") { areas, _ -> store.save(areas, source, ::initialStatus) }
 
     @Test
     fun `areas stop below 90 percent and activate only the pilot district`() {
@@ -117,67 +112,49 @@ class ImportsTest {
         assertThrows<SuspiciousImport> { importAreas(0, FakeAreaStore(known = 0)).run() }
     }
 
+    private fun step(text: String) = object : PipelineStep<String> {
+        override val name = "add_$text"
+        override fun refine(data: String, report: PipelineReport) = (data + text).also { report.issue(text, "added") }
+    }
+
+    private val length = object : PipelineBuilder<String, Int> {
+        override val name = "length"
+        override fun build(data: String, report: PipelineReport) = data.length.also { report.note("length of $data") }
+    }
+
     @Test
-    fun `a pipeline refines in order, checks the result and only then saves`() {
-        fun step(text: String) = object : PipelineStep<String> {
-            override val name = "add_$text"
-            override fun refine(data: String) = data + text
-        }
+    fun `a pipeline works in the order it is written and only then saves`() {
         val events = mutableListOf<String>()
-        fun pipeline(tooLong: Int) = TablePipeline.from("raw.x", "x", source, FakeRaw(emptyMap())) { events += it.substringBefore(":") }
+        fun pipeline(tooLong: Int) = TablePipeline.from("raw.x", "x", source, FakeRaw()) { events += it.substringBefore(":") }
+            .needs("areas")
             .interpret { "a" }
             .refine(step("b"), step("c"))
-            .check({ if (it.length >= tooLong) throw SuspiciousImport(it) })
-            .saveTo("one", "two") { ImportResult(it.length, 0, 0).also { _ -> events += "saved $it" } }
-        assertEquals("raw.x" to listOf("one", "two"), pipeline(4).from to pipeline(4).to)
-        assertEquals(3, pipeline(4).run().new)
-        assertEquals(listOf("raw.x -> interpret -> add_b -> add_c -> one, two", "interpret", "add_b", "add_c", "saved abc"), events)
+            .check { events += "checked $it" }
+            .build(length)
+            .check { if (it >= tooLong) throw SuspiciousImport("$it") }
+            .saveTo("one", "two") { data, fresh -> ImportResult(data, 0, 0, listOf("saved")).also { events += "saved $data $fresh" } }
+        assertEquals(listOf("raw.x", listOf("areas"), listOf("one", "two")), pipeline(4).let { listOf(it.from, it.needs, it.to) })
+        assertEquals(
+            ImportResult(3, 0, 0, listOf("saved", "length of abc"), listOf(ImportIssue("b", "added"), ImportIssue("c", "added"))), pipeline(4).run(fresh = true),
+        )
+        assertEquals(
+            listOf("raw.x -> interpret -> add_b -> add_c -> length -> one, two", "interpret", "add_b", "add_c", "checked abc", "length", "saved 3 true"), events,
+        )
         events.clear()
         assertThrows<SuspiciousImport> { pipeline(3).run() }
-        assertEquals("add_c", events.last())
-    }
-
-    private class FakePopulationStore(val keys: Set<MunicipalityKey>) : PopulationStore {
-        var saved: List<PopulationCount>? = null
-        override fun municipalityKeys() = keys
-        override fun save(counts: List<PopulationCount>, source: Source, fresh: Boolean) = ImportResult(counts.size, 0, 0).also { saved = counts }
-    }
-
-    private fun importPopulation(totals: Map<MunicipalityKey, Int?>, store: PopulationStore) = BuildPopulation(
-        source,
-        object : PopulationSource {
-            override fun fetch() = listOf(PopulationYear(LocalDate.of(2025, 12, 31), totals))
-        },
-        store,
-    )
-
-    @Test
-    fun `population leaves out unknown totals and former municipalities`() {
-        val (a, b, former) = listOf("08136001", "08136002", "08136999").map(::MunicipalityKey)
-        val store = FakePopulationStore(setOf(a, b))
-        val result = importPopulation(mapOf(a to 0, b to null, former to 5), store).run()
-        assertEquals(listOf(PopulationCount(a, LocalDate.of(2025, 12, 31), 0)), store.saved)
-        assertEquals(listOf("1 former municipalities left out"), result.notes)
+        assertEquals("length", events.last())
     }
 
     @Test
-    fun `population stops when a year is too small or areas are missing`() {
-        val keys = List(100) { MunicipalityKey("08136%03d".format(it)) }
-        val store = FakePopulationStore(keys.toSet())
-        assertThrows<SuspiciousImport> { importPopulation(keys.take(97).associateWith { 1 }, store).run() }
-        assertNull(store.saved)
-        assertThrows<SuspiciousImport> { importPopulation(mapOf(keys[0] to 1), FakePopulationStore(emptySet())).run() }
-    }
-
-    private class FakeRaw(val counts: Map<String, Int>) : RawStore {
-        override fun count(table: String) = counts.getValue(table)
-        override fun save(extract: RawExtract, table: String, fresh: Boolean) = ImportResult(extract.records.size, 0, 0)
-        override fun read(table: String) = emptyList<RawRecord>()
+    fun `a pipeline stops if a table it needs is empty`() {
+        val pipeline = TablePipeline.from("raw.x", "x", source, FakeRaw(empty = setOf("b"))).needs("a", "b").interpret { error("must not start") }.saveTo("y") { _: Unit, _ -> ImportResult(0, 0, 0) }
+        assertEquals("x needs the table b, and that is empty", assertThrows<SuspiciousImport> { pipeline.run() }.message)
     }
 
     @Test
     fun `builds only what has been downloaded, areas first`() {
-        val steps = listOf(BuildStep("raw.p", importer("population")), BuildStep("raw.w", importer("wind")), BuildStep("raw.a", importer("areas")))
+        fun pipeline(table: String, name: String) = TablePipeline.from(table, name, source, FakeRaw()).interpret { it }.saveTo(name) { _, _ -> ImportResult(1, 0, 0) }
+        val steps = listOf(pipeline("raw.p", "population"), pipeline("raw.w", "wind"), pipeline("raw.a", "areas"))
         val build = BuildTables(steps, FakeRaw(mapOf("raw.p" to 1, "raw.w" to 0, "raw.a" to 1)), sources, log)
         assertEquals(listOf("areas", "population"), build.run().map { it.importer })
         assertEquals(listOf("population"), build.run(setOf("population")).map { it.importer })

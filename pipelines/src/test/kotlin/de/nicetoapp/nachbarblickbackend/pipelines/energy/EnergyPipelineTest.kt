@@ -8,7 +8,9 @@ import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.AreaDistances
 import de.nicetoapp.nachbarblickbackend.pipelines.energy.RegisteredPlant.Phase
 import de.nicetoapp.nachbarblickbackend.pipelines.places.details
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.FakeRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.Interpreter
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.SuspiciousImport
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -16,7 +18,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.LocalDate
 
-class BuildEnergyProjectsTest {
+class EnergyPipelineTest {
     private var saved: List<EnergyProject<WindDetails>>? = null
     private var known = 0
 
@@ -39,13 +41,7 @@ class BuildEnergyProjectsTest {
         phase, approved, park, "Ort", start?.let(LocalDate::parse), "url/$id",
     )
 
-    private fun run(vararg turbines: RegisteredPlant<WindDetails>) = BuildWindTurbines(
-        Source("s", "S", "u", "l", "a"),
-        object : EnergyRegister<WindDetails> {
-            override fun fetch() = RegisterExtract(turbines.toList(), withoutMunicipality = 7)
-        },
-        distances, store,
-    ).run()
+    private fun run(vararg turbines: RegisteredPlant<WindDetails>) = windTurbinesTable(FakeRaw(), { RegisterExtract(turbines.toList(), withoutMunicipality = 7) }, distances, store).run()
 
     @Test
     fun `one project per wind park and phase`() {
@@ -122,18 +118,14 @@ class BuildEnergyProjectsTest {
             ImportResult(0, 0, 0).also { this.projects = projects }
     }
 
-    private fun <D> register(vararg plants: RegisteredPlant<D>) = object : EnergyRegister<D> {
-        override fun fetch() = RegisterExtract(plants.toList(), 0)
-    }
-
-    private val source = Source("s", "S", "u", "l", "a")
+    private fun <D> register(vararg plants: RegisteredPlant<D>) = Interpreter { RegisterExtract(plants.toList(), 0) }
 
     @Test
     fun `solar is grouped by site and kind, roofs only from 1 MW`() {
         val land = SolarDetails(SolarKind.OPEN_LAND, null)
         val roof = SolarDetails(SolarKind.ROOF, null)
         val store = Saved<SolarDetails>()
-        BuildSolarParks(source, register(
+        solarParksTable(FakeRaw(), register(
             registered("1", land, "SEL1", 0.1), registered("2", land, "SEL1", 5.0), registered("3", land, "SEL1", 0.09),
             registered("4", roof, "SEL1", 1.0), registered("5", roof, "SEL2", 0.9),
             registered("6", land, null, 2.0, Phase.PLANNED),
@@ -151,7 +143,7 @@ class BuildEnergyProjectsTest {
     @Test
     fun `batteries count from 1 MW`() {
         val store = Saved<StorageDetails>()
-        BuildBatteryStorages(source, register(
+        batteryStoragesTable(FakeRaw(), register(
             registered("1", StorageDetails(2.0), "SEL1", 1.0), registered("2", StorageDetails(null), "SEL2", 0.99),
         ), distances, store).run()
         assertEquals(listOf("storage:SEL1:operating" to "Batteriespeicher Ort"), store.projects.map { it.externalId to it.name })

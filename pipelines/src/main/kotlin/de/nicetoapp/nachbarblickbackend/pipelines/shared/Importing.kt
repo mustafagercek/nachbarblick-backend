@@ -29,6 +29,9 @@ interface RawSource {
 
 /** The tables in the schema raw */
 interface RawStore {
+    /** Also for finished tables */
+    fun hasRows(table: String): Boolean
+
     /** Without those that are gone from the source */
     fun count(table: String): Int
 

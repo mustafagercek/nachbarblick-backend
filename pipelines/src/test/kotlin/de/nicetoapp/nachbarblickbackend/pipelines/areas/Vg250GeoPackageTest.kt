@@ -2,6 +2,7 @@ package de.nicetoapp.nachbarblickbackend.pipelines.areas
 
 import de.nicetoapp.nachbarblickbackend.domain.model.DistrictType
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityType
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -59,7 +60,7 @@ class Vg250GeoPackageTest {
     @Test
     fun `simplifies neighbours together so that no gap appears`() {
         val interpreted = Vg250Areas.interpret(Vg250GeoPackage(geoPackage()).read(LocalDate.of(2025, 12, 31)).shuffled())
-        val areas = SetLabelPoints.refine(SimplifyBoundaries.refine(interpreted))
+        val areas = SetLabelPoints.refine(SimplifyBoundaries.refine(interpreted, PipelineReport()), PipelineReport())
         assertEquals(listOf("Links", "Rechts"), areas.municipalities.map { it.name })
         assertNull(areas.municipalities[1].areaKm2)
         assertEquals(listOf(MunicipalityType.TOWN, MunicipalityType.MUNICIPALITY), areas.municipalities.map { it.type })

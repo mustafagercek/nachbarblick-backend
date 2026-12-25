@@ -8,12 +8,12 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
 
 /**
- * One data set on its way from the source to the finished tables. Each has its own file in this folder. For a new one add a file with a
+ * One data set on its way from the source to the finished tables. Each has its own folder next to this one. For a new one add a folder with a
  * [Pipeline] bean, it is then found by itself.
  *
  * [downloads]: into the schema raw, as it is. [tables]: made from there. Empty for places, they have their assembly lines.
  */
-class Pipeline(val downloads: List<DownloadRaw>, val tables: List<BuildStep> = emptyList())
+class Pipeline(val downloads: List<DownloadRaw>, val tables: List<TablePipeline<*>> = emptyList())
 
 /** What all pipelines share. They run in the order of their @Order */
 @Configuration

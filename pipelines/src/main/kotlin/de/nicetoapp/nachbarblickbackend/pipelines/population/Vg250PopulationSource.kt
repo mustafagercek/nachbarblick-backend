@@ -1,6 +1,5 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.population
 
-import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Dbf
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.LAND
@@ -38,13 +37,6 @@ class Vg250PopulationSource(
             .associate { (key, gf, total) -> key to RawRecord("$year:$key", mapOf("AGS" to key, "GF" to gf, "EWZ" to total), location = null, lastEdited = lastDay(year)) }
             .values
     }
-
-    fun interpret(records: List<RawRecord>): List<PopulationYear> = records.groupBy { it.lastEdited!! }.toSortedMap()
-        .map { (date, rows) -> PopulationYear(date, rows.associate { MunicipalityKey(it.values.getValue("AGS")) to parseTotal(it.values.getValue("EWZ")) }) }
-
-    /** Empty or negative = unknown. Some years write 66113.000000000000000 */
-    private fun parseTotal(text: String): Int? =
-        if (text.isEmpty()) null else text.toBigDecimal().intValueExact().takeIf { it >= 0 }
 
     private companion object {
         val YEAR_FOLDER = Regex("""href="(\d{4})/"""")
