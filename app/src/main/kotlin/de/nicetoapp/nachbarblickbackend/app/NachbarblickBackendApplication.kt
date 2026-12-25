@@ -9,10 +9,10 @@ import kotlin.system.exitProcess
 @SpringBootApplication
 class NachbarblickBackendApplication
 
-/** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065]`: makes the finished tables from the raw data, downloads nothing. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right */
+/** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065]`: makes the finished tables from the raw data, downloads nothing. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right. `migrate`: only creates the tables */
 fun main(args: Array<String>) {
     val command = args.firstOrNull()
-    if (command == "import" || command == "refine" || command == "quality" || command == "check-steps") {
+    if (command == "import" || command == "refine" || command == "quality" || command == "check-steps" || command == "migrate") {
         val options = if (command == "import") parseImportOptions(args.drop(1)) else ImportOptions()
         val target = if (command == "refine" || command == "check-steps") parseRefineTarget(args.drop(1)) else RefineTarget()
         // Merging needs all columns, so saving only one would not fit the rest
@@ -22,6 +22,7 @@ fun main(args: Array<String>) {
             .properties(IMPORT_LOGGING).run()
         val ok = context.use {
             when (command) {
+                "migrate" -> true // Flyway has already run at the start
                 "quality" -> quality(it, save = false)
                 "check-steps" -> checkSteps(it, target)
                 // The history is about all places, so not after only some

@@ -42,7 +42,7 @@ class RefiningConfiguration {
     fun checkSteps(plan: RefinementPlan, store: JdbcRefinementStore) = CheckSteps(plan, store)
 
     /**
-     * One assembly line for each kind of place. Of the methods for a column the strongest comes first, scripts/check-steps.sh shows
+     * One assembly line for each kind of place. Of the methods for a column the strongest comes first, scripts/public/check-steps.sh shows
      * how often each one is right. To refine another kind, give it its own line here.
      */
     @Bean

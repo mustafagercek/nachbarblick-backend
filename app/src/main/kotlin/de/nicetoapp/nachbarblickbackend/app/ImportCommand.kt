@@ -86,7 +86,7 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
     val outcomes = context.getBean(RunImports::class.java).run(options.only, options.fresh, ImportLogger(log))
     val failed = outcomes.filterIsInstance<ImportOutcome.Failed>().map { it.importer }.toMutableList()
     if (options.rawOnly) {
-        if (failed.isEmpty()) log.info("All raw data is in after {}. Next: scripts/refine.sh", since(start)) else log.error("Done in {}, but failed: {}", since(start), failed.joinToString())
+        if (failed.isEmpty()) log.info("All raw data is in after {}. Next: scripts/public/refine.sh", since(start)) else log.error("Done in {}, but failed: {}", since(start), failed.joinToString())
         return failed.isEmpty()
     }
     val downloaded = outcomes.filterIsInstance<ImportOutcome.Ok>().map { it.importer }.toSet()

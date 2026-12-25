@@ -235,6 +235,13 @@ class ImportStoresTest {
         assertEquals(listOf("n1 bakery 08136001 Neu", "w1 school 08136000 Grundschule"), places().map { it!!.substringAfter(' ') }.sorted())
         refine()
         assertEquals(listOf("n1 bakery 08136001 Neu", "w1 school 08136000 Neu"), places().map { it!!.substringAfter(' ') }.sorted())
+
+        // After scripts/public/clear.sh the raw data is enough, also for the source itself
+        jdbc.execute("TRUNCATE sources CASCADE")
+        val areaSource = source.copy(id = "areas").also(JdbcSourceStore(JdbcClient.create(jdbc))::save)
+        areaStore.save(areas("A", "B"), areaSource) { DistrictStatus.ACTIVE }
+        refine()
+        assertEquals(listOf("n1 bakery 08136001 Neu", "w1 school 08136000 Neu"), places().map { it!!.substringAfter(' ') }.sorted())
     }
 
     @Test

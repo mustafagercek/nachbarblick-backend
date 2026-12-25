@@ -1,4 +1,4 @@
-# Corrections by hand for places, they win over everything else. Apply them with scripts/refine.sh
+# Corrections by hand for places, they win over everything else. Apply them with scripts/public/refine.sh
 #
 # source_id, external_id, kind: from the view amenities, e.g. osm,w91923715,school
 # field:  hidden (true/false), duplicate_of (external_id, empty = no duplicate), name, address, website,

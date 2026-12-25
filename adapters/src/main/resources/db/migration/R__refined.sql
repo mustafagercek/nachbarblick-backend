@@ -1,5 +1,5 @@
 -- Everything that is made from the schema raw. Flyway runs this file again whenever it has changed, so no reset and no download is
--- needed after a change here. It deletes the findings, scripts/refine.sh creates them again in about a minute.
+-- needed after a change here. It deletes the findings, scripts/public/refine.sh creates them again in about a minute.
 -- Never put anything here that cannot be made again from the raw data.
 DROP VIEW IF EXISTS schools, doctors, hospitals, charging_stations, amenities;
 DROP TABLE IF EXISTS amenity_refinements, intake_schools, intake_doctors, intake_hospitals, intake_charging_stations, intake_amenities;

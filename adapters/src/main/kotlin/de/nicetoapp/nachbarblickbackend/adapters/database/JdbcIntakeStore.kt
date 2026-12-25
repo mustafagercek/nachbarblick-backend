@@ -23,7 +23,7 @@ internal class JdbcIntakeStore(private val jdbc: JdbcTemplate, private val trans
         jdbc.execute("DROP TABLE IF EXISTS ${(listOf("staged", "fetched") + DetailsTable.entries.map { it.staged }).joinToString { "pg_temp.$it" }}")
         stage(places)
         val inside = findMunicipalities(state?.value, patterns)
-        if (inside == 0 && places.isNotEmpty() && "%" in patterns) throw SuspiciousImport("No place is in a municipality we know, areas must be there first: scripts/refine.sh areas")
+        if (inside == 0 && places.isNotEmpty() && "%" in patterns) throw SuspiciousImport("No place is in a municipality we know, areas must be there first: scripts/public/refine.sh areas")
         jdbc.update(
             """
             DELETE FROM intake_amenities a WHERE source_id = ? AND kind = ANY (?) AND municipality_key LIKE ANY (?)

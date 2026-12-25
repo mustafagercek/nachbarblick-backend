@@ -10,13 +10,13 @@ Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
 - [x] Import `charging_stations`: Ladesäulenregister als zweite Quelle für `amenities` (ganz Deutschland) · Details (kW, Ladepunkte, Stecker) in eigener Tabelle `charging_stations`
 - [x] Eine Quelle je Art: Ladesäulen aus dem Register, Krankenhäuser aus dem Bundes-Klinik-Atlas, alles andere aus OSM
 - [x] Details in eigenen Tabellen: `schools` (Schulart, privat), `doctors` (Fachrichtung), `hospitals` (Betten, Notfallstufe, Abteilungen)
-- [x] Verfeinerung (`RefineAmenities`, `scripts/refine.sh`): Rohdaten im Schema `raw`, Ergebnisse je Schritt in `amenity_refinements`, je Download genau eine Tabelle `raw.<quelle>_<inhalt>` mit den Originalwerten (`data` als JSON, gilt für jede neue Quelle), Station `intake` deutet sie (`AmenitySource.interpret`) und schreibt `intake_amenities` + Details, App liest nur das Schema `public` mit den Views (`amenities`, `schools`, `doctors`, `hospitals`, `charging_stations`)
+- [x] Verfeinerung (`RefineAmenities`, `scripts/public/refine.sh`): Rohdaten im Schema `raw`, Ergebnisse je Schritt in `amenity_refinements`, je Download genau eine Tabelle `raw.<quelle>_<inhalt>` mit den Originalwerten (`data` als JSON, gilt für jede neue Quelle), Station `intake` deutet sie (`AmenitySource.interpret`) und schreibt `intake_amenities` + Details, App liest nur das Schema `public` mit den Views (`amenities`, `schools`, `doctors`, `hospitals`, `charging_stations`)
 - [x] Schritte: keine echten Schulen ausblenden · Schulart aus Namen und Webadresse · Kitas, Hochschulen, übrige Hallen und Schulhöfe ausblenden · Doppeltes in Umrissen zusammenfassen · gleicher Name bis 50 m zusammenfassen (nicht Ladesäulen, Kliniken) · Korrekturen aus `data/amenity-corrections.csv`
 - [x] Aufbau als Fließband (`AssemblyLine` je Art): `intake` (welche Quellen) → `clean` → `enrich` je Spalte (stärkste Methode zuerst, `WhatTheSourceSays` = Wert der Quelle) → `resolve` → Korrekturen. Eigene Schnittstelle und eigener Ordner je Station, Spalte `stage` in `amenity_refinements`
 - [ ] Genauigkeit: 100–200 zufällige Schulen von Hand prüfen (`data/school-truth.csv`), nicht zum Schreiben von Regeln verwenden
-- [x] Auch Gebiete, Einwohner und Energie erst nach `raw` (`raw.bkg_areas`, `raw.bkg_population`, `raw.mastr_…`), `BuildTables` macht daraus die fertigen Tabellen (Teil von `scripts/refine.sh`)
+- [x] Auch Gebiete, Einwohner und Energie erst nach `raw` (`raw.bkg_areas`, `raw.bkg_population`, `raw.mastr_…`), `BuildTables` macht daraus die fertigen Tabellen (Teil von `scripts/public/refine.sh`)
 - [ ] Amtliche Schulliste (Kultusministerium BW, WFS) als stärkste Methode für Schulart und Adresse, ergänzt fehlende Schulen
-- [x] Datenqualität (`scripts/quality.sh`): je Tabelle, wie viele Zeilen die wichtigen Felder haben · Verlauf in `data/quality-history.csv` · neue Tabellen in `QualityChecks.kt` eintragen, ein Test prüft das
+- [x] Datenqualität (`scripts/public/quality.sh`): je Tabelle, wie viele Zeilen die wichtigen Felder haben · Verlauf in `data/quality-history.csv` · neue Tabellen in `QualityChecks.kt` eintragen, ein Test prüft das
 - [x] Prüfung nach jedem Schritt (`StepCheck`, in `refine.sh` und `check-steps.sh`): neue und verlorene Werte, Anteile, Übereinstimmung mit der Quelle · warnt bei Verschlechterung, unter 95 % richtig oder ohne Wirkung
 - [ ] Genauigkeit messen: von Hand geprüfte Schulen in `data/school-truth.csv` · Verlauf in Grafana zeigen
 - [ ] Verfeinerung mit LLM / Websuche, erst wenn feste Regeln nicht mehr helfen: Ergebnisse müssen Reset und neuen Lauf überleben (Kosten), nur für neue oder geänderte Orte, mit Beleg + Sicherheit
@@ -28,7 +28,7 @@ Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
 - [x] Import `wind_turbines`: ganz Deutschland (nur an Land) · Ostalbkreis: 29 geplant, 82 in Betrieb wie in der Übergabe
 
 ## Schritt 2: Schema (`schema.puml`)
-Reihenfolge: erst Bild, dann Änderungen direkt in `V1__init.sql` + `scripts/reset-db.sh`. `reset-db.sh` lädt nur die Rohdaten, danach `scripts/refine.sh`. Views und Findings stehen in `R__refined.sql`: nach Änderungen dort reicht `scripts/refine.sh`, ohne Reset und Download. Neue Migrationen (`V2__…`) erst, wenn es eine Datenbank gibt, die man nicht löschen kann.
+Reihenfolge: erst Bild, dann Änderungen direkt in `V1__init.sql` + `scripts/public/recreate.sh` (Tabellen in `public`, ohne Download) oder `scripts/db/reset.sh` (Tabellen in `raw`, lädt die Rohdaten neu), danach `scripts/public/refine.sh`. Übersicht: `scripts/README.md`. Views und Findings stehen in `R__refined.sql`: nach Änderungen dort reicht `scripts/public/refine.sh`, ohne Reset und Download. Neue Migrationen (`V2__…`) erst, wenn es eine Datenbank gibt, die man nicht löschen kann.
 
 - [ ] Gebiete durchgehen: `districts`, `municipalities`, `population`, `broadband_coverage`
 - [ ] Energie durchgehen: `energy_projects`, `wind_turbines`, `solar_parks`, `battery_storages`

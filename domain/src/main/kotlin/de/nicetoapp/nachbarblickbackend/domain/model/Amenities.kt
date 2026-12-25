@@ -5,7 +5,7 @@ import java.time.LocalDate
 /**
  * All kinds of places, the same for every source. Each source has its own parser that translates into these.
  *
- * For a new one: add it here and in the parser of the source, then run `scripts/reimport.sh amenities`.
+ * For a new one: add it here and in the parser of the source, then run `scripts/raw/reimport.sh amenities`.
  * [personalNames]: the name is usually the name of a person, so we never keep it.
  */
 enum class AmenityKind(val personalNames: Boolean = false) {
