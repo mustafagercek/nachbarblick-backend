@@ -1,6 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.domain.model
 
-/** The stations of the assembly line, in their order. Each has its own interface in ports/Refining.kt and its own folder in usecases/refining */
+/** The stations of the assembly line, in their order. Each has its own interface in ports/Refining.kt and its own folder in usecases/places */
 enum class Stage {
     /** Data integration: which sources deliver this kind? Brings their rows into one form */
     INTAKE,

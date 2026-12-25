@@ -9,7 +9,7 @@ import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildTables
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportListener
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportOutcome
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.domain.usecases.places.RefineAmenities
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationContext

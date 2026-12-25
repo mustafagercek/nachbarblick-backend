@@ -4,6 +4,7 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.ImportRunLog
 import de.nicetoapp.nachbarblickbackend.domain.ports.Importer
 import de.nicetoapp.nachbarblickbackend.domain.ports.RawStore
 import de.nicetoapp.nachbarblickbackend.domain.ports.SourceStore
+import de.nicetoapp.nachbarblickbackend.domain.usecases.areas.BuildAreas
 
 /** [table]: the raw table it is made from */
 class BuildStep(val table: String, val importer: Importer)

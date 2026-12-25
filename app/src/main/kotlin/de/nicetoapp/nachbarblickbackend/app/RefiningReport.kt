@@ -3,12 +3,12 @@ package de.nicetoapp.nachbarblickbackend.app
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.model.columns
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.LineOverview
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.Agreement
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.PlaceCount
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.TableResult
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.uselessSteps
+import de.nicetoapp.nachbarblickbackend.domain.usecases.places.LineOverview
+import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.Agreement
+import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.PlaceCount
+import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.StepCheck
+import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.TableResult
+import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.uselessSteps
 import java.util.Locale
 import kotlin.math.abs
 

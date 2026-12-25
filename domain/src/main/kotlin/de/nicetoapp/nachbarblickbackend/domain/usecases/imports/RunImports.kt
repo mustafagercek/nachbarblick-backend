@@ -4,6 +4,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.ImportResult
 import de.nicetoapp.nachbarblickbackend.domain.ports.ImportRunLog
 import de.nicetoapp.nachbarblickbackend.domain.ports.Importer
 import de.nicetoapp.nachbarblickbackend.domain.ports.SourceStore
+import de.nicetoapp.nachbarblickbackend.domain.usecases.areas.BuildAreas
 
 sealed interface ImportOutcome {
     val importer: String

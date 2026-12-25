@@ -1,5 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.adapters.database
 
+import de.nicetoapp.nachbarblickbackend.adapters.database.places.textArray
 import de.nicetoapp.nachbarblickbackend.adapters.util.importLog
 import de.nicetoapp.nachbarblickbackend.domain.model.GeoPoint
 import de.nicetoapp.nachbarblickbackend.domain.model.ImportResult

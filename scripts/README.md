@@ -31,3 +31,14 @@ sources --raw/import.sh--> schema raw --public/refine.sh--> schema public --> ap
 | `V1__init.sql`, tables in `raw` | `db/reset.sh`, then `public/refine.sh` |
 
 `lib.sh` and `public/drop-tables.sql` are only used by the other scripts.
+
+## Where the code is
+
+The same folder names in every layer. What all of them share is one level above.
+
+| Folder | Fills | `domain/usecases/` | `adapters/sources/` and `adapters/database/` |
+|---|---|---|---|
+| `areas/` | `districts`, `municipalities` | `BuildAreas` | `Vg250AreaSource` → `JdbcAreaStore` |
+| `population/` | `population` | `BuildPopulation` | `Vg250PopulationSource` → `JdbcPopulationStore` |
+| `energy/` | `energy_projects`, `wind_turbines`, `solar_parks`, `battery_storages` | `BuildEnergyProjects` | `MastrRegister` → `JdbcEnergyProjectStore` |
+| `places/` | `amenities`, `schools`, `doctors`, `hospitals`, `charging_stations` | `AssemblyLine`, `RefineAmenities` | `Osm…`, `ChargingStationSource`, `HospitalSource` → `JdbcIntake`, `JdbcRefinementStore` |

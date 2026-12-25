@@ -6,6 +6,8 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
 import de.nicetoapp.nachbarblickbackend.domain.model.StateKey
 import de.nicetoapp.nachbarblickbackend.domain.ports.*
 import de.nicetoapp.nachbarblickbackend.domain.ports.RawStore
+import de.nicetoapp.nachbarblickbackend.domain.usecases.areas.BuildAreas
+import de.nicetoapp.nachbarblickbackend.domain.usecases.population.BuildPopulation
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
