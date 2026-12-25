@@ -3,9 +3,13 @@ package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.cleaning.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolIsPrivateFromName
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolTypeFromName
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.WhatTheSourceSays
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.TableResult
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.uselessSteps
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNearby
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,5 +31,33 @@ class RefineAmenitiesTest {
         assertEquals(listOf(true, false), listOf(schools.isChanged, bakeries.isChanged))
         assertEquals(listOf("merge_nearby"), uselessSteps(listOf(schools, bakeries)))
         assertEquals(listOf(AmenityKind.BAKERY), RefineAmenities(plan, store).run(RefineScope(kinds = setOf(AmenityKind.BAKERY))).map { it.kind })
+    }
+
+    @Test
+    fun `tells how the lines are configured and where it is`() {
+        val events = mutableListOf<String>()
+        val listener = object : RefiningListener {
+            override fun configured(lines: List<LineOverview>) {
+                events += lines.map { line -> "${line.kind}: " + line.stations.joinToString { "${it.stage} ${it.column} ${it.steps}" } }
+            }
+            override fun lineStarted(line: LineOverview, number: Int, total: Int, rows: Int) { events += "$number/$total ${line.kind} $rows" }
+            override fun stageFinished(stage: Stage, steps: List<StepCheck>) { events += "$stage ${steps.map { it.step }}" }
+            override fun lineFinished(result: TableResult) { events += "${result.before.total} -> ${result.after.total}" }
+        }
+        val plan = RefinementPlan(
+            listOf(
+                AssemblyLine(AmenityKind.SCHOOL).clean(HideNoRealSchools())
+                    .enrich(SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName()).enrich(IS_PRIVATE, WhatTheSourceSays, SchoolIsPrivateFromName()),
+                AssemblyLine(AmenityKind.BAKERY),
+            ),
+        )
+        RefineAmenities(plan, FakeStore(listOf(school(1, null), school(2, "Remsgymnasium")))).run(listener = listener)
+        assertEquals(
+            listOf(
+                "SCHOOL: CLEANING null [no_real_school], ENRICHMENT SCHOOL_TYPES [source, from_name], ENRICHMENT IS_PRIVATE [source, from_name]", "BAKERY: ",
+                "1/2 SCHOOL 2", "CLEANING [no_real_school]", "ENRICHMENT [school_types_from_name, is_private_from_name]", "2 -> 1", "2/2 BAKERY 0", "0 -> 0",
+            ),
+            events,
+        )
     }
 }

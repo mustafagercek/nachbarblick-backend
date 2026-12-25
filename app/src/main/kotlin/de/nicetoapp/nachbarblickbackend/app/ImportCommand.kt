@@ -87,8 +87,7 @@ internal fun refine(context: ApplicationContext, scope: RefineScope = RefineScop
     val what = scope.kinds.joinToString { it.name.lowercase() }.ifEmpty { "the places" }
     log.info("Refining {}{}", what, if (scope.areas.isEmpty()) "" else scope.areas.joinToString(prefix = " in ") { it.value })
     try {
-        val tables = context.getBean(RefineAmenities::class.java).run(scope) { table -> summary(table).forEach { log.info("{}", it) } }
-        if (tables.none { it.isChanged }) log.info("  nothing to refine")
+        val tables = context.getBean(RefineAmenities::class.java).run(scope, RefiningLogger(examples = false) { log.info("  {}", it) })
         advice(tables, all = scope.isAll).forEach { log.info("  {}", it) }
         log.info("  done in {}", since(start))
         return true
@@ -118,7 +117,7 @@ private class ImportLogger(private val log: Logger) : ImportListener {
     }
 }
 
-private fun since(start: Instant): String {
+internal fun since(start: Instant): String {
     val seconds = Duration.between(start, Instant.now()).seconds
     return if (seconds < 60) "$seconds s" else "${seconds / 60} min ${seconds % 60} s"
 }

@@ -10,12 +10,8 @@ internal fun checkSteps(context: ApplicationContext, target: RefineTarget = Refi
     return try {
         log.info("Trying out the refining steps, nothing is saved")
         val tables = context.getBean(CheckSteps::class.java).run(
-            target.scope, target.field,
-            started = { kind, step -> log.info("  trying {} for {} ...", step, kind.text) },
-            done = { check -> if (check.findings.isNotEmpty()) details(check).forEach { log.info("{}", it) } },
+            target.scope, target.field, RefiningLogger(examples = true) { log.info("  {}", it) },
         )
-        log.info("Summary")
-        tables.flatMap(::summary).forEach { log.info("{}", it) }
         advice(tables, all = target.scope.isAll).forEach { log.info("{}", it) }
         log.info("Done, the data is as before")
         true

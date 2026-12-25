@@ -9,6 +9,8 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.LineOverview
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.StationOverview
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.Agreement
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.PlaceCount
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
@@ -72,16 +74,30 @@ class NachbarblickBackendApplicationTests {
                 step("school_types_from_name", RefinedField.SCHOOL_TYPES, filtered, filled, 30, Agreement(19, emptyList(), listOf("a"))),
             ),
         )
+        /** What the logger prints for this line, without the spaces for the columns */
+        fun log(table: TableResult, vararg stations: StationOverview): List<String> = buildList {
+            val line = LineOverview(table.kind, stations.toList())
+            with(RefiningLogger(examples = false) { add(it.trim().replace(Regex(" +"), " ")) }) {
+                configured(listOf(line, LineOverview(AmenityKind.BAKERY, emptyList())))
+                lineStarted(line, 1, 12, table.before.total)
+                table.steps.groupBy { it.stage }.forEach { (stage, steps) -> stageFinished(stage, steps) }
+                lineFinished(table)
+            }
+        }
+        val cleaning = StationOverview(Stage.CLEANING, null, listOf("no_real_school"))
+        val types = StationOverview(Stage.ENRICHMENT, RefinedField.SCHOOL_TYPES, listOf("source", "from_name"))
         assertEquals(
             listOf(
-                "school 100 -> 80", "1 cleaning 100 -> 80 no_real_school -20", "2 enrichment 12.5 % -> 50.0 % school_types: from_name +30 (95.0 % right)",
-                "= result 10.0 % -> 50.0 % school_types",
+                "Assembly lines: raw rows -> cleaning -> enrichment -> finished rows",
+                "school", "1 cleaning no_real_school", "2 enrichment school_types: source > from_name", "bakery", "nothing to do", "a > b: b is only asked if a has no answer",
+                "[ 1/12] school, 100 rows", "1 cleaning 100 -> 80 no_real_school -20", "2 enrichment 12.5 % -> 50.0 % school_types: from_name +30 (95.0 % right)",
+                "= result 100 -> 80 rows", "10.0 % -> 50.0 % school_types", "done in 0 s",
             ),
-            summary(table).map { it.trim().replace(Regex(" +"), " ") },
+            log(table, cleaning, types),
         )
-        val onlyCleaning = summary(table.copy(steps = table.steps.take(1))).single()
-        assertEquals("school 100 -> 80 cleaning: no_real_school -20", onlyCleaning.trim().replace(Regex(" +"), " "))
-        assertEquals(emptyList<String>(), summary(TableResult(AmenityKind.SCHOOL, start, emptyList())))
+        // One station needs only one line
+        assertEquals("[ 1/12] school 100 -> 80 cleaning: no_real_school -20", log(table.copy(steps = table.steps.take(1)), cleaning).last())
+        assertEquals("[ 1/12] school 100 -> 100 nothing to change", log(table.copy(steps = emptyList()), cleaning).last())
         assertEquals(listOf("No warnings"), advice(listOf(table), all = true))
     }
 

@@ -9,8 +9,10 @@ import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.Merg
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.MergeNearby
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefineAmenities
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefinementPlan
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.RefiningListener
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolTypeFromName
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.WhatTheSourceSays
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.TableResult
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -397,10 +399,12 @@ class ImportStoresTest {
         val school = Amenity("1", AmenityKind.SCHOOL, "Grundschule", null, at, null, SchoolDetails(emptySet(), null))
         JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, listOf(school), 0), source)
         val firstIsRunning = CountDownLatch(1)
-        fun run() = RefineAmenities(typesFromName, JdbcRefinementStore(jdbc, transaction)).run {
-            firstIsRunning.countDown()
-            Thread.sleep(500) // time for the second one to start
-        }.single().steps.single().findings
+        fun run() = RefineAmenities(typesFromName, JdbcRefinementStore(jdbc, transaction)).run(listener = object : RefiningListener {
+            override fun lineFinished(result: TableResult) {
+                firstIsRunning.countDown()
+                Thread.sleep(500) // time for the second one to start
+            }
+        }).single().steps.single().findings
         val first = CompletableFuture.supplyAsync(::run)
         firstIsRunning.await(20, TimeUnit.SECONDS)
         val second = CompletableFuture.supplyAsync(::run)

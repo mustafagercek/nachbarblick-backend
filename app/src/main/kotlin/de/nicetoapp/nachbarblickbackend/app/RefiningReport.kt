@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.app
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.model.columns
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.LineOverview
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.Agreement
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.PlaceCount
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
@@ -11,31 +12,52 @@ import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.use
 import java.util.Locale
 import kotlin.math.abs
 
-/**
- * One assembly line, station by station: how many rows went in and came out, and which values were added. Nothing if it changed nothing.
- * The shares can also rise because rows without a value are gone, so what each method filled is behind them.
- */
-internal fun summary(table: TableResult): List<String> = buildList {
-    val stations = table.steps.groupBy { it.stage }.filterValues { steps -> steps.any { it.findings.isNotEmpty() } }
-    if (stations.isEmpty()) return@buildList
-    val total = "  ${table.kind.text.padEnd(NAME)}${arrow("${table.before.total}", "${table.after.total}")}"
-    // One station needs no list
-    stations.entries.singleOrNull()?.takeIf { (stage) -> stage == Stage.CLEANING || stage == Stage.RESOLUTION }?.let { (stage, steps) ->
-        add("$total  ${stage.text}: ${rows(steps)}")
-        return@buildList
-    }
-    add(total.trimEnd())
-    for ((stage, steps) in stations) {
-        var title = "${stage.ordinal + 1} ${stage.text}"
-        fun line(text: String) { add("    ${title.padEnd(NAME - 2)}$text".trimEnd()); title = "" }
-        if (steps.first().before.total != steps.last().after.total) line("${arrow("${steps.first().before.total}", "${steps.last().after.total}")}  ${rows(steps)}")
-        if (stage == Stage.ENRICHMENT) for ((column, methods) in steps.groupBy { it.column!! }) {
-            line("${share(methods.first().before, methods.last().after, column)}  ${column.text}: ${methods.joinToString { filledBy(it, column) }}")
+/** How the lines are configured. Kinds with the same line are together */
+internal fun configuration(lines: List<LineOverview>): List<String> = buildList {
+    add("Assembly lines: raw rows -> ${lines.flatMap { it.stations }.map { it.stage }.distinct().sorted().joinToString("") { "${it.text} -> " }}finished rows")
+    for ((stations, same) in lines.groupBy({ it.stations }, { it.kind })) {
+        same.chunked(KINDS_PER_LINE).forEach { kinds -> add("  " + kinds.joinToString { it.text } + if (kinds.last() != same.last()) "," else "") }
+        if (stations.isEmpty()) add("    nothing to do")
+        var last: Stage? = null
+        for (station in stations) {
+            val title = if (station.stage == last) "" else title(station.stage)
+            // "school_types: source > from_name > from_web_address"
+            val steps = station.column?.let { "${it.text}: ${station.steps.joinToString(" > ")}" } ?: station.steps.joinToString()
+            add("    ${title.padEnd(NAME - 2)}$steps")
+            last = station.stage
         }
-        if (stage == Stage.CORRECTION) line(" ".repeat(ARROW) + "  " + steps.flatMap { it.findings.entries }.joinToString { "${it.value} ${it.key.text}" })
     }
-    val columns = table.steps.mapNotNull { it.column }.distinct()
-    columns.forEachIndexed { i, column -> add("    ${(if (i == 0) "= result" else "").padEnd(NAME - 2)}${share(table.before, table.after, column)}  ${column.text}") }
+    if (lines.any { line -> line.stations.any { it.column != null } }) add("  a > b: b is only asked if a has no answer")
+}
+
+/** What a station did: how many rows went in and came out, and which values were added */
+internal fun stationReport(stage: Stage, steps: List<StepCheck>): List<String> = buildList {
+    var title = title(stage)
+    fun line(text: String) { add("    ${title.padEnd(NAME - 2)}$text".trimEnd()); title = "" }
+    val (before, after) = steps.first().before to steps.last().after
+    if (stage == Stage.ENRICHMENT) for ((column, methods) in steps.groupBy { it.column!! }) {
+        line("${share(methods.first().before, methods.last().after, column)}  ${column.text}: ${methods.joinToString { filledBy(it, column) }}")
+    } else line("${arrow("${before.total}", "${after.total}")}  ${findings(stage, steps)}")
+}
+
+/** The whole line. The shares can also rise because rows without a value are gone, so the stations show what each method filled */
+internal fun resultReport(table: TableResult): List<String> = buildList {
+    add("    ${"= result".padEnd(NAME - 2)}${arrow("${table.before.total}", "${table.after.total}")}  rows")
+    for (column in table.steps.mapNotNull { it.column }.distinct()) add("    ${"".padEnd(NAME - 2)}${share(table.before, table.after, column)}  ${column.text}")
+}
+
+/** A line with a single station fits into one line of text */
+internal fun shortReport(table: TableResult): String {
+    val found = table.steps.groupBy { it.stage }.filterValues { steps -> steps.any { it.findings.isNotEmpty() } }
+    return "${arrow("${table.before.total}", "${table.after.total}")}  " + found.entries.joinToString("; ") { (stage, steps) -> "${stage.text}: ${findings(stage, steps)}" }.ifEmpty { "nothing to change" }
+}
+
+private fun title(stage: Stage) = "${stage.ordinal + 1} ${stage.text}"
+
+private fun findings(stage: Stage, steps: List<StepCheck>) = when {
+    steps.all { it.findings.isEmpty() } -> "nothing to change"
+    stage == Stage.CORRECTION -> steps.flatMap { it.findings.entries }.joinToString { "${it.value} ${it.key.text}" }
+    else -> rows(steps)
 }
 
 /** "merge_nested -280, merge_nearby -52" */
@@ -94,5 +116,5 @@ private fun right(result: Agreement?) = when {
 }
 
 private const val NAME = 26
-private const val ARROW = 20
+private const val KINDS_PER_LINE = 6
 private const val EXAMPLES = 8

@@ -23,7 +23,7 @@ class AssemblyLine private constructor(val kind: AmenityKind, private val statio
     constructor(kind: AmenityKind) : this(kind, emptyList())
 
     /** Takes out rows that are no place of their kind */
-    fun clean(vararg rules: CleaningRule) = then(Station(Stage.CLEANING, rules.map(::Clean)))
+    fun clean(vararg rules: CleaningRule) = then(Station(Stage.CLEANING, rules.map(::Clean), rules.map { it.name }))
 
     /**
      * Finds missing values, one station for each column. [methods]: the strongest first, the first one with an answer wins.
@@ -36,11 +36,11 @@ class AssemblyLine private constructor(val kind: AmenityKind, private val statio
         // Of several findings the last one counts, so of the methods that overwrite the source the strongest comes last
         val overwrite = methods.takeWhile { it != WhatTheSourceSays }.reversed().map { Enrich(column, it, onlyGaps = false) }
         val fillGaps = methods.dropWhile { it != WhatTheSourceSays }.drop(1).map { Enrich(column, it, onlyGaps = true) }
-        return then(Station(Stage.ENRICHMENT, overwrite + fillGaps, column))
+        return then(Station(Stage.ENRICHMENT, overwrite + fillGaps, methods.map { it.name }, column))
     }
 
     /** Puts rows together that are the same place */
-    fun resolve(vararg rules: ResolutionRule) = then(Station(Stage.RESOLUTION, rules.map(::Resolve)))
+    fun resolve(vararg rules: ResolutionRule) = then(Station(Stage.RESOLUTION, rules.map(::Resolve), rules.map { it.name }))
 
     private fun then(next: Station): AssemblyLine {
         val last = stations.lastOrNull()?.stage
@@ -48,16 +48,17 @@ class AssemblyLine private constructor(val kind: AmenityKind, private val statio
         return AssemblyLine(kind, stations + next)
     }
 
-    internal fun steps(): List<RefinementStep> = stations.flatMap { it.steps }
-
-    /** Cleaning and this column */
-    internal fun stepsFor(column: RefinedField): List<RefinementStep> {
+    /** [column]: only cleaning and what fills this column */
+    internal fun stations(column: RefinedField? = null): List<Station> {
+        if (column == null) return stations
         require(stations.any { it.column == column }) {
             "Nothing refines ${column.name.lowercase()} of ${kind.name.lowercase()}. There is: ${stations.mapNotNull { it.column?.name?.lowercase() }.joinToString().ifEmpty { "nothing" }}"
         }
-        return stations.filter { it.stage == Stage.CLEANING || it.column == column }.flatMap { it.steps }
+        return stations.filter { it.stage == Stage.CLEANING || it.column == column }
     }
+}
 
-    /** [column]: only for enrichment */
-    private class Station(val stage: Stage, val steps: List<RefinementStep>, val column: RefinedField? = null)
+/** [names]: of the steps as they were configured. [column]: only for enrichment */
+internal class Station(val stage: Stage, val steps: List<RefinementStep>, private val names: List<String>, val column: RefinedField? = null) {
+    val overview get() = StationOverview(stage, column, names)
 }
