@@ -115,6 +115,10 @@ class ImportsTest {
     private fun step(text: String) = object : PipelineStep<String> {
         override val name = "add_$text"
         override fun refine(data: String, report: PipelineReport) = (data + text).also { report.issue(text, "added") }
+        override fun check(before: String, after: String, effect: StepEffect) {
+            effect.show("$before -> $after")
+            if (text == "c") effect.warn("is c")
+        }
     }
 
     private val length = object : PipelineBuilder<String, Int> {
@@ -138,7 +142,7 @@ class ImportsTest {
             ImportResult(3, 0, 0, listOf("saved", "length of abc"), listOf(ImportIssue("b", "added"), ImportIssue("c", "added"))), pipeline(4).run(fresh = true),
         )
         assertEquals(
-            listOf("raw.x -> interpret -> add_b -> add_c -> length -> one, two", "interpret", "add_b", "add_c", "checked abc", "length", "saved 3 true"), events,
+            listOf("raw.x -> interpret -> add_b -> add_c -> length -> one, two", "interpret", "add_b", "  a -> ab", "add_c", "  ab -> abc", "  WARNING add_c", "checked abc", "length", "saved 3 true"), events,
         )
         events.clear()
         assertThrows<SuspiciousImport> { pipeline(3).run() }

@@ -57,7 +57,9 @@ class TablePipeline<T> private constructor(
     class Draft<T> internal constructor(
         internal val start: Start, internal val needs: List<String>, internal val steps: List<String>, internal val produce: (PipelineReport) -> T,
     ) {
-        fun refine(vararg next: PipelineStep<T>): Draft<T> = next.fold(this) { draft, step -> draft.then(step.name) { data, report -> step.refine(data, report) } }
+        fun refine(vararg next: PipelineStep<T>): Draft<T> = next.fold(this) { draft, step -> 
+            draft.then(step.name, { before, after, effect -> step.check(before, after, effect) }) { data, report -> step.refine(data, report) }
+        }
 
         fun <R> build(builder: PipelineBuilder<T, R>): Draft<R> = then(builder.name) { data, report -> builder.build(data, report) }
 
@@ -66,9 +68,13 @@ class TablePipeline<T> private constructor(
         /** [tables]: all that [save] writes to. [canStartFresh]: false if other data refers to them. [save]: is also told whether to start fresh */
         fun saveTo(vararg tables: String, canStartFresh: Boolean = true, save: (T, Boolean) -> ImportResult) = TablePipeline(this, tables.toList(), canStartFresh, save)
 
-        private fun <R> then(name: String, run: (T, PipelineReport) -> R) = Draft(start, needs, steps + name) { report ->
+        private fun <R> then(name: String, check: (T, R, StepEffect) -> Unit = { _, _, _ -> }, run: (T, PipelineReport) -> R) = Draft(start, needs, steps + name) { report ->
             val data = produce(report)
-            start.timed(name) { run(data, report) }
+            val result = start.timed(name) { run(data, report) }
+            val effect = StepEffect().also { check(data, result, it) }
+            effect.numbers.forEach { start.log("  $it") }
+            effect.warnings.forEach { start.log("  WARNING $name: $it") }
+            result
         }
     }
 

@@ -11,6 +11,25 @@ interface PipelineStep<T> {
     val name: String
 
     fun refine(data: T, report: PipelineReport): T
+
+    /** Did it work, and did it make nothing worse? Runs after each [refine], also in a dry run. It never stops anything, that is what a [PipelineCheck] is for */
+    fun check(before: T, after: T, effect: StepEffect) {}
+}
+
+/** What a step says about its own work, shown right below it in the log */
+class StepEffect {
+    internal val numbers = mutableListOf<String>()
+    internal val warnings = mutableListOf<String>()
+
+    /** What it did, e.g. "100 -> 20 points" */
+    fun show(text: String) {
+        numbers += text
+    }
+
+    /** A person should look at this, e.g. because the step has no effect */
+    fun warn(text: String) {
+        warnings += text
+    }
 }
 
 /** Makes something else of the data, e.g. projects of single plants */

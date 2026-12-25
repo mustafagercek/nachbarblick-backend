@@ -2,8 +2,12 @@ package de.nicetoapp.nachbarblickbackend.pipelines.areas
 
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
 import org.locationtech.jts.coverage.CoverageSimplifier
 import org.locationtech.jts.coverage.CoverageUnion
+import org.locationtech.jts.coverage.CoverageValidator
+import java.util.Locale
+import kotlin.math.abs
 
 /** Boundaries with fewer points, so that the map loads fast. Those of a district are put together from its municipalities, so both fit */
 object SimplifyBoundaries : PipelineStep<Areas> {
@@ -24,5 +28,30 @@ object SimplifyBoundaries : PipelineStep<Areas> {
         )
     }
 
+    override fun check(before: Areas, after: Areas, effect: StepEffect) {
+        val original = before.municipalities.map { it.shapes.boundary.toGeometry() }
+        val simplified = after.municipalities.map { it.shapes.simplified!!.toGeometry() }
+        val points = original.sumOf { it.numPoints }
+        val left = simplified.sumOf { it.numPoints }
+        effect.show("$points -> $left points (${percent(100.0 * left / points - 100)})")
+        if (left >= points) effect.warn("no effect")
+
+        // By how many percent the area of each municipality is different now
+        val changes = after.municipalities.map { it.name }.zip(original.zip(simplified) { old, new -> 100 * new.area / old.area - 100 })
+        val (name, change) = changes.maxBy { abs(it.second) }
+        effect.show("largest change of an area: ${percent(change)} ($name)")
+        val distorted = changes.filter { abs(it.second) > MAX_AREA_CHANGE_PERCENT }.sortedByDescending { abs(it.second) }
+        if (distorted.isNotEmpty()) {
+            effect.warn("${distorted.size} areas changed by more than $MAX_AREA_CHANGE_PERCENT %, e.g. ${distorted.take(3).joinToString { (name, change) -> "$name ${percent(change)}" }}")
+        }
+
+        val broken = CoverageValidator.validate(simplified.toTypedArray()).count { it != null }
+        effect.show("$broken municipalities with a gap or overlap to a neighbour")
+        if (broken > 0) effect.warn("$broken municipalities do not fit to their neighbours")
+    }
+
+    private fun percent(value: Double) = String.format(Locale.ROOT, "%+.2f %%", value)
+
     private const val TOLERANCE_M = 20.0
+    private const val MAX_AREA_CHANGE_PERCENT = 1.0
 }

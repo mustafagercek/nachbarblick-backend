@@ -3,6 +3,9 @@ package de.nicetoapp.nachbarblickbackend.pipelines.areas
 import de.nicetoapp.nachbarblickbackend.domain.model.DistrictType
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityType
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.Shape
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -76,5 +79,24 @@ class Vg250GeoPackageTest {
         assertEquals("Baden-Württemberg", district.state)
         assertTrue(WKBReader().read(district.shapes.simplified!!.wkb).equalsTopo(a.union(b)))
         assertTrue((areas.districts.map { it.shapes } + areas.municipalities.map { it.shapes }).all { WKBReader().read(it.boundary.wkb).contains(WKBReader().read(it.labelPoint!!.wkb)) })
+    }
+
+    @Test
+    fun `the steps notice when they do not work`() {
+        val interpreted = Vg250Areas.interpret(Vg250GeoPackage(geoPackage()).read(LocalDate.of(2025, 12, 31)))
+        fun check(step: PipelineStep<Areas>, change: (AreaShapes) -> AreaShapes): StepEffect {
+            val after = step.refine(interpreted, PipelineReport()).let { all -> all.copy(municipalities = all.municipalities.map { it.copy(shapes = change(it.shapes)) }) }
+            return StepEffect().also { step.check(interpreted, after, it) }
+        }
+        fun shape(wkt: String) = Shape(WKBWriter().write(WKTReader().read(wkt)), UTM_32)
+
+        assertEquals(emptyList<String>(), check(SimplifyBoundaries) { it }.warnings)
+        assertEquals(listOf("no effect"), check(SimplifyBoundaries) { it.copy(simplified = it.boundary) }.warnings)
+        // Both get the same small square: much too small, and they overlap
+        val wrong = check(SimplifyBoundaries) { it.copy(simplified = shape("POLYGON((0 0, 100 0, 50 100, 0 0))")) }.warnings
+        assertEquals(listOf("2 areas changed by more than 1.0 %", "2 municipalities do not fit to their neighbours"), wrong.map { it.substringBefore(", e.g.") })
+
+        assertEquals(emptyList<String>(), check(SetLabelPoints) { it }.warnings)
+        assertEquals(listOf("2 points are outside of their area, e.g. Links, Rechts"), check(SetLabelPoints) { it.copy(labelPoint = shape("POINT(-1 -1)")) }.warnings)
     }
 }
