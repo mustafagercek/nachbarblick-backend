@@ -56,6 +56,7 @@ internal val QUALITY_CHECKS: List<QualityCheck> = run {
         QualityCheck("public_transport_connections", QualityField("departures_per_weekday", "departures_per_weekday > 0")),
         QualityCheck("raw.bkg_areas", QualityField("area"), where = present),
         QualityCheck("raw.bkg_population", QualityField("residents", "data->>'EWZ' <> ''"), where = present),
+        QualityCheck("raw.destatis_municipality_changes", QualityField("date", "data->>'Wirksamkeitsdatum statistisch' <> ''"), where = present),
         QualityCheck("raw.mastr_wind_turbines", QualityField("location"), where = present),
         QualityCheck("raw.mastr_solar_parks", QualityField("location"), where = present),
         QualityCheck("raw.mastr_battery_storages", QualityField("location"), where = present),

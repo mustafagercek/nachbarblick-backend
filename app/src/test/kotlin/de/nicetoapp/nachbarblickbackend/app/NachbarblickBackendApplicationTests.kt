@@ -59,9 +59,9 @@ class NachbarblickBackendApplicationTests {
     fun `starts, creates all tables and knows the importers`() {
         val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
             .query(Int::class.java).single()
-        assertEquals(30, tables)
+        assertEquals(31, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
-        assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
+        assertEquals("Unknown: typo. There are: areas, population, municipality_changes, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
         assertEquals(BUILT_TABLES, buildTables.names)
     }
 
@@ -69,7 +69,7 @@ class NachbarblickBackendApplicationTests {
     fun `pipelines name real tables, and what they need is downloaded`() {
         val real = jdbc.sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").query(String::class.java).set()
         val steps = pipelines.flatMap { it.tables }
-        assertEquals(emptySet<String>(), steps.map { it.from }.toSet() - pipelines.flatMap { it.downloads }.map { it.table }.toSet())
+        assertEquals(emptySet<String>(), steps.flatMap { it.from }.toSet() - pipelines.flatMap { it.downloads }.map { it.table }.toSet())
         assertEquals(emptySet<String>(), steps.flatMap { it.needs + it.to }.toSet() - real)
     }
 

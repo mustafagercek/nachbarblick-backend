@@ -9,6 +9,7 @@ import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.BuildTables
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportListener
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportOutcome
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.Pipeline
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.RunImports
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.SuspiciousImport
 import org.slf4j.Logger
@@ -96,7 +97,10 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
         return failed.isEmpty()
     }
     val downloaded = outcomes.filterIsInstance<ImportOutcome.Ok>().map { it.importer }.toSet()
-    val tables = downloaded intersect BUILT_TABLES
+    // One table can have several downloads, e.g. population
+    val pipelines = context.getBeansOfType(Pipeline::class.java).values
+    val raw = pipelines.flatMap { it.downloads }.filter { it.name in downloaded }.map { it.table }.toSet()
+    val tables = pipelines.flatMap { it.tables }.filter { table -> table.from.any(raw::contains) }.map { it.name }.toSet()
     if (tables.isNotEmpty() && !build(context, tables, options.fresh)) failed += "build"
     if ((downloaded intersect PLACES).isNotEmpty() && !refine(context)) failed += "refine"
     if (!quality(context, save = failed.isEmpty())) failed += "quality"

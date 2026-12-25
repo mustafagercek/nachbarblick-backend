@@ -139,7 +139,7 @@ class ImportsTest {
             .build(length)
             .check { if (it >= tooLong) throw SuspiciousImport("$it") }
             .saveTo("one", "two") { data, fresh -> ImportResult(data, 0, 0, listOf("saved")).also { events += "saved $data $fresh" } }
-        assertEquals(listOf("raw.x", listOf("areas"), listOf("one", "two")), pipeline(4).let { listOf(it.from, it.needs, it.to) })
+        assertEquals(listOf(listOf("raw.x"), listOf("areas"), listOf("one", "two")), pipeline(4).let { listOf(it.from, it.needs, it.to) })
         assertEquals(
             ImportResult(3, 0, 0, listOf("saved", "length of abc"), listOf(ImportIssue("b", "added"), ImportIssue("c", "added"))), pipeline(4).run(fresh = true),
         )
@@ -149,6 +149,22 @@ class ImportsTest {
         events.clear()
         assertThrows<SuspiciousImport> { pipeline(3).run() }
         assertEquals("length", events.last())
+    }
+
+    @Test
+    fun `a pipeline can have two inputs`() {
+        val other = source.copy(id = "other")
+        val events = mutableListOf<String>()
+        val pipeline = TablePipeline.from("raw.x", "x", source, FakeRaw()) { events += it }.interpret { "a" }.and("raw.y", other, { 5 }) { text, number -> "$text$number" }
+            .saveTo("one") { data, _ -> ImportResult(0, 0, 0, listOf(data)) }
+        assertEquals(listOf("a5"), pipeline.run().notes)
+        assertEquals("raw.x + raw.y -> interpret -> and raw.y -> one", events.first())
+        fun build(y: Int) = BuildTables(listOf(pipeline), FakeRaw(mapOf("raw.x" to 1, "raw.y" to y)), sources, log)
+        assertEquals(emptyList<ImportOutcome>(), build(y = 0).run())
+        assertThrows<IllegalArgumentException> { build(y = 0).run(setOf("x")) }
+        calls.clear()
+        build(y = 1).run()
+        assertEquals(listOf("one from s of [s, other]", "one from other of [s, other]"), calls.filter { " from " in it })
     }
 
     @Test

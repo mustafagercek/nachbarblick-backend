@@ -6,9 +6,8 @@ import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
 import java.util.Locale
 
 /**
- * Keeps only municipalities that still exist, there is no boundary for the others.
- *
- * Known gap: if one was merged into another, its residents are missing there in the years before. The other one then seems to grow in one year.
+ * Keeps only municipalities that still exist, there is no boundary for the others. Those that were merged into another one have been
+ * added to it by [AddFormerMunicipalities], so that only a few without residents should be left.
  */
 class LeaveOutFormerMunicipalities(private val store: PopulationStore) : PipelineStep<List<PopulationYear>> {
     override val name = "leave_out_former_municipalities"

@@ -212,6 +212,18 @@ CREATE TABLE IF NOT EXISTS raw.bkg_population (
     missing_since  timestamptz  -- gone from the source
 );
 
+-- Destatis, Gemeindeverzeichnis: from one municipality to another, when one was merged, divided or got a new key
+CREATE TABLE IF NOT EXISTS raw.destatis_municipality_changes (
+    external_id    text PRIMARY KEY,
+    data           jsonb NOT NULL,  -- fields and values as the source names them
+    location       geometry(Point, 4326),
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
+    last_edited    date,  -- in the source, empty if it does not say
+    first_seen     timestamptz NOT NULL DEFAULT now(),
+    last_seen      timestamptz NOT NULL DEFAULT now(),
+    missing_since  timestamptz  -- gone from the source
+);
+
 -- Bundesnetzagentur, Marktstammdatenregister: one unit each. Without operators and names of private persons
 CREATE TABLE IF NOT EXISTS raw.mastr_wind_turbines (
     external_id    text PRIMARY KEY,

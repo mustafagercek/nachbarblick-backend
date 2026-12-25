@@ -6,11 +6,17 @@ import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.SuspiciousImport
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.Xlsx
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.LocalDate
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class PopulationPipelineTest {
     private class FakePopulationStore(val keys: Set<MunicipalityKey>) : PopulationStore {
@@ -20,7 +26,7 @@ class PopulationPipelineTest {
     }
 
     private fun importPopulation(totals: Map<MunicipalityKey, Int?>, store: PopulationStore) =
-        populationTable(FakeRaw(), store, { listOf(PopulationYear(LocalDate.of(2025, 12, 31), totals)) })
+        populationTable(FakeRaw(), store, { listOf(PopulationYear(LocalDate.of(2025, 12, 31), totals)) }, { emptyList() })
 
     @Test
     fun `population leaves out unknown totals and former municipalities`() {
@@ -67,5 +73,63 @@ class PopulationPipelineTest {
         assertEquals(emptyList<String>(), effect.warnings)
         assertEquals(listOf("all residents 2024 -> 2025: -3.00 %"), check(years(listOf(100, 100, 100), listOf(100, 100, 91))).warnings)
         assertEquals(1, check(years(listOf(1, 1, 1))).numbers.count { "numbers" in it })
+    }
+
+    private fun change(year: Int, old: String, new: String, residents: Int = 0) = MunicipalityChange(LocalDate.of(year, 1, 1), MunicipalityKey(old), MunicipalityKey(new), residents)
+
+    private fun addFormer(year: Int, totals: Map<String, Int?>, vararg changes: MunicipalityChange): Pair<Map<String, Int?>, StepEffect> {
+        val step = AddFormerMunicipalities(FakePopulationStore(setOf("08136001", "08136002").map(::MunicipalityKey).toSet()))
+        val data = PopulationHistory(listOf(PopulationYear(LocalDate.of(year, 12, 31), totals.mapKeys { MunicipalityKey(it.key) })), changes.toList())
+        val after = step.build(data, PipelineReport())
+        return after.single().totals.mapKeys { it.key.value } to StepEffect().also { step.check(data, after, it) }
+    }
+
+    @Test
+    fun `former municipalities count to those they belong to today`() {
+        // Got a new key in 2012, merged in 2015
+        val (totals, effect) = addFormer(2010, mapOf("08136001" to 100, "08136900" to 50), change(2012, "08136900", "08136901"), change(2015, "08136901", "08136001", 40))
+        assertEquals(mapOf("08136001" to 150), totals)
+        assertEquals(listOf("1 of 1 former municipalities added to those of today"), effect.numbers)
+        assertEquals(emptyList<String>(), effect.warnings)
+        // Divided: nobody gets lost by rounding
+        assertEquals(mapOf("08136001" to 134, "08136002" to 67), addFormer(2010, mapOf("08136900" to 201), change(2012, "08136900", "08136001", 20), change(2012, "08136900", "08136002", 10)).first)
+        // First gives away an area without residents, then it is dissolved
+        val twice = arrayOf(change(2012, "08136900", "08136900", 50), change(2012, "08136900", "08136002", 0), change(2013, "08136900", "08136001", 50))
+        assertEquals(mapOf("08136001" to 50), addFormer(2010, mapOf("08136900" to 50), *twice).first)
+        // One that still exists keeps all, also if it gave something away
+        assertEquals(mapOf("08136001" to 100), addFormer(2010, mapOf("08136001" to 100), change(2012, "08136001", "08136002", 10)).first)
+        // The number is still of the old area
+        assertEquals(mapOf("08136001" to 50), addFormer(2015, mapOf("08136900" to 50), change(2015, "08136900", "08136001", 50)).first)
+    }
+
+    @Test
+    fun `an unknown former municipality makes the total unknown`() {
+        val merged = change(2015, "08136900", "08136001", 40)
+        assertEquals(mapOf("08136001" to null), addFormer(2010, mapOf("08136001" to 100, "08136900" to null), merged).first)
+        assertEquals(mapOf("08136001" to null), addFormer(2010, mapOf("08136900" to 5, "08136001" to null), merged).first)
+        val (totals, effect) = addFormer(2010, mapOf("08136900" to 5), change(2015, "08136900", "08136901"), change(2016, "08136901", "08136900"))
+        assertEquals(mapOf("08136900" to 5), totals)
+        assertEquals(listOf("no effect"), effect.warnings)
+    }
+
+    @Test
+    fun `reads the changes from an Excel file`(@TempDir folder: Path) {
+        val file = folder.resolve("2018.xlsx")
+        ZipOutputStream(Files.newOutputStream(file)).use { zip ->
+            fun add(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
+            val texts = listOf("06/2018/0002-R", "06437002", "06437016", "01.01.2018", "AGS")
+            add("xl/sharedStrings.xml", "<sst xmlns=\"m\">${texts.joinToString("") { "<si><r><t>${it.take(2)}</t></r><r><t>${it.drop(2)}</t></r></si>" }}</sst>")
+            fun row(number: Int, vararg cells: Pair<String, Any>) = "<row>" + cells.joinToString("") { (column, value) ->
+                if (value is Int) "<c r=\"$column$number\" t=\"s\"><v>$value</v></c>" else "<c r=\"$column$number\"><v>$value</v></c>"
+            } + "<c r=\"Z$number\"/></row>"
+            val change = arrayOf<Pair<String, Any>>("A" to 0, "D" to 1, "J" to 2, "H" to "6399", "M" to 3)
+            add("xl/worksheets/sheet2.xml", "<worksheet xmlns=\"m\"><sheetData>${row(5, "D" to 4)}${row(8, *change)}${row(9, *change)}${row(10, "A" to 0, "D" to 1, "J" to 2, "M" to "40179")}</sheetData></worksheet>")
+        }
+        val records = changeRecords(2018, Xlsx(file).rows(sheet = 2))
+        val id = "2018:06/2018/0002-R:06437002:06437016"
+        assertEquals(listOf(id, "$id:2", "$id:3"), records.map { it.externalId })
+        val (old, new) = listOf("06437002", "06437016").map(::MunicipalityKey)
+        val first = MunicipalityChange(LocalDate.of(2018, 1, 1), old, new, 6399)
+        assertEquals(listOf(first, first, MunicipalityChange(LocalDate.of(2010, 1, 1), old, new, 0)), DestatisChanges.interpret(records))
     }
 }

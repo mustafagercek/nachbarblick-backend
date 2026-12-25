@@ -17,26 +17,31 @@ import org.springframework.transaction.support.TransactionTemplate
 
 /**
  * ```
- * BKG -> raw.bkg_population -> interpret -> leave out former municipalities -> count per year -> population
+ * BKG      -> raw.bkg_population                 -> interpret -> add former municipalities, leave out the rest, count per year -> population
+ * Destatis -> raw.destatis_municipality_changes
  * ```
  */
 @Configuration
 class PopulationPipeline {
-    private val source = Vg250PopulationSource(Downloads())
+    private val downloads = Downloads()
 
     @Bean
     @Order(2)
     fun population(raw: JdbcRawStore, jdbc: JdbcTemplate, transaction: TransactionTemplate) = Pipeline(
-        downloads = listOf(DownloadRaw("population", source, raw)),
+        downloads = listOf(DownloadRaw("population", Vg250PopulationSource(downloads), raw), DownloadRaw("municipality_changes", DestatisChangeSource(downloads), raw)),
         tables = listOf(populationTable(raw, JdbcPopulationStore(jdbc, transaction))),
     )
 }
 
-internal fun populationTable(raw: RawStore, store: PopulationStore, interpreter: Interpreter<List<PopulationYear>> = Vg250Population) = TablePipeline
+internal fun populationTable(
+    raw: RawStore, store: PopulationStore, interpreter: Interpreter<List<PopulationYear>> = Vg250Population, changes: Interpreter<List<MunicipalityChange>> = DestatisChanges,
+) = TablePipeline
     .from("raw.bkg_population", "population", VG250_EW, raw, ::logStep)
     .needs("municipalities")
     .interpret(interpreter)
     .check(CompleteYears(store))
+    .and("raw.destatis_municipality_changes", DESTATIS_CHANGES, changes, ::PopulationHistory)
+    .build(AddFormerMunicipalities(store))
     .refine(LeaveOutFormerMunicipalities(store))
     .build(CountPerYear)
     .saveTo("population") { counts, fresh -> store.save(counts, fresh) }

@@ -5,7 +5,7 @@
 #   scripts/raw/import.sh                       all sources
 #   scripts/raw/import.sh areas amenities       only some
 #
-# There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals
+# There are: areas, population, municipality_changes (who belongs to whom today, for population), wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
