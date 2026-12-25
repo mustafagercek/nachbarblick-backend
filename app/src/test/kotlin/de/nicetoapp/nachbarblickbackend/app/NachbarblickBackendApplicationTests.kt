@@ -7,11 +7,12 @@ import de.nicetoapp.nachbarblickbackend.domain.model.QualityKey
 import de.nicetoapp.nachbarblickbackend.domain.model.QualityValue
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.Agreement
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.PlaceCount
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.StepCheck
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.TableResult
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.Agreement
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.PlaceCount
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.TableResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -60,7 +61,7 @@ class NachbarblickBackendApplicationTests {
     fun `sums up what refining did`() {
         fun count(total: Int, types: Int, private: Int) = PlaceCount(total, mapOf(RefinedField.SCHOOL_TYPES to types, RefinedField.IS_PRIVATE to private))
         fun step(name: String, column: RefinedField?, before: PlaceCount, after: PlaceCount, new: Int, right: Agreement?) = StepCheck(
-            AmenityKind.SCHOOL, name, column, true, mapOf(RefinedField.HIDDEN to 1), before, after,
+            AmenityKind.SCHOOL, if (column == null) Stage.CLEANING else Stage.ENRICHMENT, name, column, true, mapOf(RefinedField.HIDDEN to 1), before, after,
             if (new > 0) mapOf(RefinedField.SCHOOL_TYPES to new) else emptyMap(), emptyMap(), if (right == null) emptyMap() else mapOf(RefinedField.SCHOOL_TYPES to right), emptyList(),
         )
         val (start, filtered, filled) = listOf(count(100, 10, 5), count(80, 10, 5), count(80, 40, 5))
@@ -72,9 +73,14 @@ class NachbarblickBackendApplicationTests {
             ),
         )
         assertEquals(
-            listOf("school 100 -> 80 no_real_school -20", "school_types 10.0 % -> 50.0 % from_name +30 (95.0 % right)"),
+            listOf(
+                "school 100 -> 80", "1 cleaning 100 -> 80 no_real_school -20", "2 enrichment 12.5 % -> 50.0 % school_types: from_name +30 (95.0 % right)",
+                "= result 10.0 % -> 50.0 % school_types",
+            ),
             summary(table).map { it.trim().replace(Regex(" +"), " ") },
         )
+        val onlyCleaning = summary(table.copy(steps = table.steps.take(1))).single()
+        assertEquals("school 100 -> 80 cleaning: no_real_school -20", onlyCleaning.trim().replace(Regex(" +"), " "))
         assertEquals(emptyList<String>(), summary(TableResult(AmenityKind.SCHOOL, start, emptyList())))
         assertEquals(listOf("No warnings"), advice(listOf(table), all = true))
     }

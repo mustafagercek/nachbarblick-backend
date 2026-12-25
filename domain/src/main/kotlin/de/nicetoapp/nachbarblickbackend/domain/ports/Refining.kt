@@ -4,29 +4,39 @@ import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
+import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 
-/**
- * One step through all places of one kind. The same step can be used for several kinds. Later steps win over earlier ones.
- * To find a value for a column, implement [ColumnMethod] instead. The order of everything is in RefiningConfiguration.
- */
-interface RefinementStep {
+/** Stage 1: finds rows that are no place of their kind. Looks at one row at a time */
+interface CleaningRule {
     val name: String
 
-    /** False if it knows better than the source, like corrections by hand. Then comparing it with the source makes no sense */
-    val guesses: Boolean get() = true
-
-    fun refine(places: RefinablePlaces): List<Refinement>
+    /** Why this row has to go, null = it stays. Nothing is deleted, only hidden */
+    fun reject(place: RefinableAmenity): String?
 }
 
-/** One way to find the value of one column: a rule, an official list, later also a model or a web search */
-interface ColumnMethod {
+/** Stage 2: one way to find the value of one column: a rule, an official list, later also a model or a web search */
+interface EnrichmentMethod {
     val name: String
 
-    /** See [RefinementStep.guesses] */
+    /** False if it knows better than the source, like an official list. Then comparing it with the source makes no sense */
     val guesses: Boolean get() = true
 
     /** [places]: those that need a value. Leave out the ones without an answer. Says nothing about other columns */
     fun find(places: List<RefinableAmenity>): List<Refinement>
+}
+
+/** Stage 3: finds rows that are the same place, or only a part of one. Looks at all rows of a kind together */
+interface ResolutionRule {
+    val name: String
+    fun resolve(places: RefinablePlaces): List<Refinement>
+}
+
+/** Stage 4: what a person has checked */
+interface CorrectionSource {
+    val name: String
+
+    /** Only those for the kind of [places] */
+    fun corrections(places: RefinablePlaces): List<Refinement>
 }
 
 /** The places of one [kind], including the findings of the steps before */
@@ -52,7 +62,7 @@ interface RefinablePlaces {
 /** Reads the places and saves findings within one run */
 interface RefinementRun {
     fun places(kind: AmenityKind): RefinablePlaces
-    fun save(step: RefinementStep, order: Int, findings: List<Refinement>)
+    fun save(stage: Stage, step: String, order: Int, findings: List<Refinement>)
 }
 
 interface RefinementStore {

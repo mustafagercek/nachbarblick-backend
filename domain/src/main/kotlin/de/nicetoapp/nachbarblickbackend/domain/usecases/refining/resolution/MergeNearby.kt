@@ -1,23 +1,32 @@
-package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
+package de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution
 
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.columns
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
+import de.nicetoapp.nachbarblickbackend.domain.ports.ResolutionRule
 
 /**
- * Places with the same name, at most [metres] apart, become one: often a point and a building for the same shop.
- * The same name further away is another branch. Similar names ("Stemke", "Stemkes Backstube") are not enough either.
+ * RESOLUTION: puts entries with the same name together if they are at most [metres] apart.
+ *
+ * Why: the same shop is often there as a point and as a building.
+ *
+ * Example:
+ * ```
+ * "Berroth" and "BERROTH", 33 m apart            -> one bakery, the entry with the address stays
+ * "Berroth" and "Berroth", 99 m apart            -> both stay, another branch
+ * "Bäckerei Stemke" and "Stemkes Backstube", 11 m -> both stay, similar is not enough
+ * "Schiller" (primary) and "Schiller" (gymnasium) -> both stay, they have different types
+ * ```
  *
  * Not for kinds where the name does not say which place it is. For charging stations it is the operator.
  */
-class MergeNearby(private val metres: Int = 50) : RefinementStep {
+class MergeNearby(private val metres: Int = 50) : ResolutionRule {
     override val name = "merge_nearby"
 
-    override fun refine(places: RefinablePlaces) = refine(places.all(), places.near(metres))
+    override fun resolve(places: RefinablePlaces) = resolve(places.all(), places.near(metres))
 
-    private fun refine(places: List<RefinableAmenity>, near: List<Pair<Int, Int>>): List<Refinement> {
+    private fun resolve(places: List<RefinableAmenity>, near: List<Pair<Int, Int>>): List<Refinement> {
         val byId = places.associateBy { it.id }
         val same = HashMap<Int, MutableList<RefinableAmenity>>()
         for ((oneId, otherId) in near) {

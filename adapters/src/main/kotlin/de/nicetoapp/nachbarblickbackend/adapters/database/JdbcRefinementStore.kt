@@ -5,12 +5,12 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
+import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.model.ValueType
 import de.nicetoapp.nachbarblickbackend.domain.model.details
 import de.nicetoapp.nachbarblickbackend.domain.model.itemsOf
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementRun
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.support.TransactionTemplate
@@ -48,13 +48,13 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
     private inner class Run(private val patterns: Array<String>) : RefinementRun {
         override fun places(kind: AmenityKind) = Places(kind, patterns)
 
-        override fun save(step: RefinementStep, order: Int, findings: List<Refinement>) {
+        override fun save(stage: Stage, step: String, order: Int, findings: List<Refinement>) {
             jdbc.batchUpdate(
                 """
-                INSERT INTO amenity_refinements (amenity_id, field, step_order, step, value, reason, confidence, evidence)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO amenity_refinements (amenity_id, field, step_order, stage, step, value, reason, confidence, evidence)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                findings.map { arrayOf<Any?>(it.amenityId, it.field.name.lowercase(), order, step.name, it.value, it.reason, it.confidence, it.evidence) },
+                findings.map { arrayOf<Any?>(it.amenityId, it.field.name.lowercase(), order, stage.name.lowercase(), step, it.value, it.reason, it.confidence, it.evidence) },
             )
             jdbc.execute("ANALYZE amenity_refinements")
         }

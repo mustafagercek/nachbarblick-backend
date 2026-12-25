@@ -7,9 +7,9 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
+import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementRun
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
 
 fun place(id: Int, kind: AmenityKind, vararg values: Pair<RefinedField, String?>, municipality: String = "") =
@@ -19,6 +19,10 @@ fun school(id: Int, name: String?, vararg types: SchoolType, address: String? = 
     id, AmenityKind.SCHOOL, NAME to name, ADDRESS to address, WEBSITE to website, IS_PRIVATE to isPrivate?.toString(),
     SCHOOL_TYPES to SCHOOL_TYPES.list(types.map { it.name.lowercase() }), municipality = "Aalen",
 )
+
+/** Each finding as id, field and value */
+internal fun RefinementStep.on(vararg places: RefinableAmenity, pairs: List<Pair<Int, Int>> = emptyList()) =
+    refine(FakePlaces(places.first().kind, pairs) { places.toList() }).map { Triple(it.amenityId, it.field, it.value) }
 
 /** [pairs]: what lies inside each other or nearby */
 class FakePlaces(override val kind: AmenityKind, private val pairs: List<Pair<Int, Int>> = emptyList(), private val all: () -> List<RefinableAmenity>) : RefinablePlaces {
@@ -34,7 +38,7 @@ class FakeStore(private val all: List<RefinableAmenity>) : RefinementStore, Refi
     val saved = mutableListOf<Pair<String, Refinement>>()
     override fun <T> rebuild(scope: RefineScope, work: (RefinementRun) -> T): T = work(this)
     override fun <T> tryOut(scope: RefineScope, work: (RefinementRun) -> T): T = work(this)
-    override fun save(step: RefinementStep, order: Int, findings: List<Refinement>) { findings.mapTo(saved) { "$order ${step.name}" to it } }
+    override fun save(stage: Stage, step: String, order: Int, findings: List<Refinement>) { findings.mapTo(saved) { "$order ${stage.name.lowercase()} $step" to it } }
     override fun places(kind: AmenityKind) = FakePlaces(kind) {
         all.filter { it.kind == kind }.mapNotNull { place ->
             val findings = saved.map { it.second }.filter { it.amenityId == place.id }

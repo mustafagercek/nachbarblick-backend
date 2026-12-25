@@ -4,6 +4,8 @@ import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.TableResult
 
 /**
  * Measures each step like [RefineAmenities], but changes nothing: what it adds, and how often it is right.

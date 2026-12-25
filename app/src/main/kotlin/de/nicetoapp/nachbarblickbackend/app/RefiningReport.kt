@@ -1,30 +1,51 @@
 package de.nicetoapp.nachbarblickbackend.app
 
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
+import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.model.columns
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.Agreement
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.StepCheck
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.TableResult
-import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.uselessSteps
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.Agreement
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.PlaceCount
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.StepCheck
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.TableResult
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.measurement.uselessSteps
 import java.util.Locale
 import kotlin.math.abs
 
 /**
- * What refining did to one kind: the rows, then each column a method works on. Nothing if it changed nothing.
- * The numbers of the columns can also rise because rows without a value are gone, so what each method filled is behind them.
+ * One assembly line, station by station: how many rows went in and came out, and which values were added. Nothing if it changed nothing.
+ * The shares can also rise because rows without a value are gone, so what each method filled is behind them.
  */
 internal fun summary(table: TableResult): List<String> = buildList {
-    if (!table.isChanged) return@buildList
-    val rows = table.steps.filter { it.before.total != it.after.total }.joinToString { "${it.step} ${signed(it.after.total - it.before.total)}" }
-    add("  ${table.kind.text.padEnd(NAME)}${arrow("${table.before.total}", "${table.after.total}")}  $rows".trimEnd())
-    // Those with methods of their own, and what corrections or merging have added elsewhere
-    val withMethods = table.steps.mapNotNull { it.column }.toSet()
-    for (field in table.kind.columns) {
-        val filled = table.steps.filter { step -> (step.new[field] ?: 0) > 0 }
-            .joinToString { "${it.step.removePrefix("${field.text}_")} ${signed(it.new.getValue(field))}${right(it.agreement[field].takeIf { _ -> it.column == field })}" }
-        if (field !in withMethods && filled.isEmpty()) continue
-        add("    ${field.text.padEnd(NAME - 2)}${arrow(percent(table.before.percent(field)), percent(table.after.percent(field)))}  $filled".trimEnd())
+    val stations = table.steps.groupBy { it.stage }.filterValues { steps -> steps.any { it.findings.isNotEmpty() } }
+    if (stations.isEmpty()) return@buildList
+    val total = "  ${table.kind.text.padEnd(NAME)}${arrow("${table.before.total}", "${table.after.total}")}"
+    // One station needs no list
+    stations.entries.singleOrNull()?.takeIf { (stage) -> stage == Stage.CLEANING || stage == Stage.RESOLUTION }?.let { (stage, steps) ->
+        add("$total  ${stage.text}: ${rows(steps)}")
+        return@buildList
     }
+    add(total.trimEnd())
+    for ((stage, steps) in stations) {
+        var title = "${stage.ordinal + 1} ${stage.text}"
+        fun line(text: String) { add("    ${title.padEnd(NAME - 2)}$text".trimEnd()); title = "" }
+        if (steps.first().before.total != steps.last().after.total) line("${arrow("${steps.first().before.total}", "${steps.last().after.total}")}  ${rows(steps)}")
+        if (stage == Stage.ENRICHMENT) for ((column, methods) in steps.groupBy { it.column!! }) {
+            line("${share(methods.first().before, methods.last().after, column)}  ${column.text}: ${methods.joinToString { filledBy(it, column) }}")
+        }
+        if (stage == Stage.CORRECTION) line(" ".repeat(ARROW) + "  " + steps.flatMap { it.findings.entries }.joinToString { "${it.value} ${it.key.text}" })
+    }
+    val columns = table.steps.mapNotNull { it.column }.distinct()
+    columns.forEachIndexed { i, column -> add("    ${(if (i == 0) "= result" else "").padEnd(NAME - 2)}${share(table.before, table.after, column)}  ${column.text}") }
 }
+
+/** "merge_nested -280, merge_nearby -52" */
+private fun rows(steps: List<StepCheck>) = steps.filter { it.before.total != it.after.total }.joinToString { "${it.step} ${signed(it.after.total - it.before.total)}" }.ifEmpty { "only values" }
+
+private fun share(before: PlaceCount, after: PlaceCount, column: RefinedField) = arrow(percent(before.percent(column)), percent(after.percent(column)))
+
+/** "from_name +2230 (97.7 % right)" */
+private fun filledBy(check: StepCheck, column: RefinedField) =
+    "${check.step.removePrefix("${column.text}_")} ${signed(check.new[column] ?: 0)}${right(check.agreement[column])}"
 
 /** All warnings, and with [all] places also the steps nobody needs */
 internal fun advice(tables: List<TableResult>, all: Boolean): List<String> {
@@ -36,7 +57,7 @@ internal fun advice(tables: List<TableResult>, all: Boolean): List<String> {
 
 /** One step with examples */
 internal fun details(check: StepCheck): List<String> = buildList {
-    add("${check.step}: " + check.findings.entries.joinToString { "${it.value} ${it.key.text}" })
+    add("${check.stage.text} ${check.step}: " + check.findings.entries.joinToString { "${it.value} ${it.key.text}" })
     if (check.before.total != check.after.total) add("    places: ${check.before.total} -> ${check.after.total}")
     for (field in check.kind.columns) {
         val new = check.new[field] ?: 0
@@ -73,4 +94,5 @@ private fun right(result: Agreement?) = when {
 }
 
 private const val NAME = 26
+private const val ARROW = 20
 private const val EXAMPLES = 8

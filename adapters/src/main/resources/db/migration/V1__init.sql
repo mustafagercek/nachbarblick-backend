@@ -240,6 +240,7 @@ CREATE TABLE IF NOT EXISTS amenity_refinements (
     amenity_id        integer NOT NULL REFERENCES raw_amenities(id) ON DELETE CASCADE,
     field             text NOT NULL,  -- hidden, duplicate_of, or the name of a column
     step_order        integer NOT NULL,
+    stage             text NOT NULL CHECK (stage IN ('cleaning', 'enrichment', 'resolution', 'correction')),
     step              text NOT NULL,
     value             text,  -- empty = explicitly nothing, e.g. no duplicate
     reason            text NOT NULL,

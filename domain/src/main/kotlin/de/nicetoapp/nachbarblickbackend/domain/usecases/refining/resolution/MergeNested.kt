@@ -1,4 +1,4 @@
-package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
+package de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
@@ -6,24 +6,37 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.details
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
+import de.nicetoapp.nachbarblickbackend.domain.ports.ResolutionRule
 
 /**
- * The same school is often there twice: its grounds and its building. If places lie inside another one:
- * - one inside with a similar name: both become one
- * - one inside with another name: both stay
- * - several different ones inside: they stay, the shared entry around them is hidden
- * - "Turnhalle" or "Hauptgebäude" is never a place of its own, only a part of the one around it. In the grounds of a school
- *   that is everything that does not sound like a school: "Saal", "Rosa Villa"
+ * RESOLUTION: puts entries together if one lies inside the outline of the other.
+ *
+ * Why: in OpenStreetMap the same school is often there twice, once as its grounds and once as its building.
+ *
+ * Example, what lies inside the outer entry:
+ * ```
+ * "Klösterleschule Grundschule"  around "Klösterleschule", Weg 1
+ *     -> one school. The entry with the address stays and gets the type of the other one
+ *
+ * "Schulzentrum"                 around "Uhlandschule" and "Schillerschule"
+ *     -> both schools stay, the shared entry around them is hidden
+ *
+ * "Uhlandschule"                 around "Hauptgebäude", Weg 1
+ *     -> one school, with the address but not the name of the building. In the grounds of a school this is
+ *        true for everything that does not sound like a school: "Saal", "Rosa Villa"
+ *
+ * "Schiller-Realschule"          around "Schiller-Gymnasium"
+ *     -> both stay, they have different types
+ * ```
  *
  * Same names next to each other are for [MergeNearby].
  */
-class MergeNested : RefinementStep {
+class MergeNested : ResolutionRule {
     override val name = "merge_nested"
 
-    override fun refine(places: RefinablePlaces) = refine(places.all(), places.nested())
+    override fun resolve(places: RefinablePlaces) = resolve(places.all(), places.nested())
 
-    private fun refine(places: List<RefinableAmenity>, nested: List<Pair<Int, Int>>): List<Refinement> {
+    private fun resolve(places: List<RefinableAmenity>, nested: List<Pair<Int, Int>>): List<Refinement> {
         val original = places.associateBy { it.id }
         val merged = places.associateTo(HashMap()) { it.id to Merged(it, setOf(it.id)) }
         val hidden = mutableListOf<Refinement>()

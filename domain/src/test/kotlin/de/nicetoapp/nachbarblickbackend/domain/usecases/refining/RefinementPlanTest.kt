@@ -4,46 +4,55 @@ import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
-import de.nicetoapp.nachbarblickbackend.domain.ports.ColumnMethod
+import de.nicetoapp.nachbarblickbackend.domain.ports.EnrichmentMethod
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.cleaning.HideNoRealSchools
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolTypeFromName
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.SchoolTypeFromWebAddress
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.enrichment.WhatTheSourceSays
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution.HideSchoolBuildings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class RefinementPlanTest {
     /** Knows the address of some places */
-    private class Method(override val name: String, private vararg val ids: Int) : ColumnMethod {
+    private class Method(override val name: String, private vararg val ids: Int) : EnrichmentMethod {
         override fun find(places: List<RefinableAmenity>) = places.filter { it.id in ids }.map { Refinement(it.id, ADDRESS, name, "") }
     }
 
     @Test
     fun `the strongest method with an answer wins`() {
-        val plan = ColumnPlan(ADDRESS, Method("best", 1), Method("good", 1, 2), WhatTheSourceSays, Method("weak", 1, 2, 3, 4), Method("weakest", 4, 5))
+        val line = AssemblyLine(AmenityKind.BAKERY).enrich(ADDRESS, Method("best", 1), Method("good", 1, 2), WhatTheSourceSays, Method("weak", 1, 2, 3, 4), Method("weakest", 4, 5))
         val store = FakeStore((1..6).map { place(it, AmenityKind.BAKERY, ADDRESS to if (it == 1 || it == 3) "source" else null) })
-        RefineAmenities(RefinementPlan(listOf(TablePlan(AmenityKind.BAKERY, columns = listOf(plan))), emptyList()), store).run()
+        RefineAmenities(RefinementPlan(listOf(line)), store).run()
         assertEquals(listOf("best", "good", "source", "weak", "weakest", null), store.places(AmenityKind.BAKERY).all().map { it.address })
     }
 
     @Test
     fun `a method must stay in its column`() {
-        val step = FillColumn(AmenityKind.SCHOOL, NAME, Method("wrong", 1), onlyGaps = false)
+        val step = Enrich(NAME, Method("wrong", 1), onlyGaps = false)
         assertThrows<IllegalStateException> { step.refine(FakePlaces(AmenityKind.SCHOOL) { listOf(school(1, "A")) }) }
     }
 
     @Test
     fun `only the steps for one column`() {
-        val types = ColumnPlan(SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName(), SchoolTypeFromWebAddress())
-        val address = ColumnPlan(ADDRESS, WhatTheSourceSays, Method("from_list"))
-        val table = TablePlan(AmenityKind.SCHOOL, listOf(HideNoRealSchools()), listOf(types, address), listOf(HideSchoolBuildings()))
-        val plan = RefinementPlan(listOf(table, TablePlan(AmenityKind.BAKERY)), emptyList())
+        val bakery = AssemblyLine(AmenityKind.BAKERY)
+        val school = AssemblyLine(AmenityKind.SCHOOL)
+        val line = school.clean(HideNoRealSchools())
+            .enrich(SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName(), SchoolTypeFromWebAddress())
+            .enrich(ADDRESS, WhatTheSourceSays, Method("from_list"))
+            .resolve(HideSchoolBuildings())
+        val plan = RefinementPlan(listOf(line, bakery))
         assertEquals(
             listOf("no_real_school", "school_types_from_name", "school_types_from_web_address", "address_from_list", "school_buildings"), plan.steps(AmenityKind.SCHOOL).map { it.name },
         )
         assertEquals(listOf("no_real_school", "address_from_list"), plan.steps(AmenityKind.SCHOOL, ADDRESS).map { it.name })
         assertThrows<IllegalArgumentException> { plan.steps(AmenityKind.BAKERY, ADDRESS) }
-        assertThrows<IllegalArgumentException> { ColumnPlan(ADDRESS, Method("a")) } // where is the source?
-        assertThrows<IllegalArgumentException> { TablePlan(AmenityKind.SCHOOL, columns = listOf(address, address)) }
-        assertThrows<IllegalArgumentException> { TablePlan(AmenityKind.BAKERY, columns = listOf(types)) } // a bakery has no school type
-        assertThrows<IllegalArgumentException> { RefinementPlan(listOf(table, table), emptyList()) }
+        assertThrows<IllegalArgumentException> { school.enrich(ADDRESS, Method("a")) } // where is the source?
+        assertThrows<IllegalArgumentException> { line.clean(HideNoRealSchools()) } // too late, the order is fixed
+        assertThrows<IllegalArgumentException> { school.enrich(ADDRESS, WhatTheSourceSays).enrich(ADDRESS, WhatTheSourceSays) }
+        assertThrows<IllegalArgumentException> { bakery.enrich(SCHOOL_TYPES, WhatTheSourceSays) } // a bakery has no school type
+        assertThrows<IllegalArgumentException> { RefinementPlan(listOf(line, line)) }
     }
 
     @Test

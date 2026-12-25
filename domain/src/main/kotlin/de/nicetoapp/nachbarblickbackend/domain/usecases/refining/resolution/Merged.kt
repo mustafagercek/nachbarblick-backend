@@ -1,4 +1,4 @@
-package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
+package de.nicetoapp.nachbarblickbackend.domain.usecases.refining.resolution
 
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField

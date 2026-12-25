@@ -1,5 +1,20 @@
 package de.nicetoapp.nachbarblickbackend.domain.model
 
+/** The stations of the assembly line, in their order. Each has its own interface in ports/Refining.kt and its own folder in usecases/refining */
+enum class Stage {
+    /** Data cleaning: which rows are no place of their kind? */
+    CLEANING,
+
+    /** Data enrichment: which value is missing, and who knows it best? */
+    ENRICHMENT,
+
+    /** Entity resolution, also called deduplication: which rows are the same place? */
+    RESOLUTION,
+
+    /** What a person has checked. Always wins */
+    CORRECTION,
+}
+
 /** LIST: only for fixed words like `primary`, no free text */
 enum class ValueType { TEXT, YES_NO, NUMBER, LIST }
 

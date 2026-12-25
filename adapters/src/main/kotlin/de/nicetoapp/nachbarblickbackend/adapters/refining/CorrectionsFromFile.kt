@@ -6,17 +6,27 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.columns
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
+import de.nicetoapp.nachbarblickbackend.domain.ports.CorrectionSource
 import org.apache.commons.csv.CSVFormat
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Corrections by hand. A file and not a table, so that they survive a reset of the database */
-class CorrectionsFromFile(private val file: Path) : RefinementStep {
+/**
+ * CORRECTION: applies what a person has checked, from data/amenity-corrections.csv. Wins over everything else.
+ *
+ * Why: no rule is always right. A file and not a table, so that the corrections survive a reset of the database.
+ *
+ * Example:
+ * ```
+ * osm,w26780451,school,school_types,primary,https://...  -> the type is {primary}, whatever the rules say
+ * osm,w1120848917,school,hidden,false,exists             -> shows a place again that a rule has hidden
+ * osm,w91433739,school,duplicate_of,,own school          -> undoes a merge
+ * ```
+ */
+class CorrectionsFromFile(private val file: Path) : CorrectionSource {
     override val name = "corrections"
-    override val guesses = false
 
-    override fun refine(places: RefinablePlaces): List<Refinement> = Files.newBufferedReader(file).use { reader ->
+    override fun corrections(places: RefinablePlaces): List<Refinement> = Files.newBufferedReader(file).use { reader ->
         val format = CSVFormat.DEFAULT.builder().setCommentMarker('#').setIgnoreEmptyLines(true).setTrim(true)
             .setHeader().setSkipHeaderRecord(true).get()
         format.parse(reader).mapNotNull { row ->
