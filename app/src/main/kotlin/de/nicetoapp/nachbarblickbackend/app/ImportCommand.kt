@@ -1,6 +1,9 @@
 package de.nicetoapp.nachbarblickbackend.app
 
+import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportAmenities
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportListener
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportOutcome
@@ -34,14 +37,24 @@ internal fun parseImportOptions(args: List<String>): ImportOptions {
     return options
 }
 
-/** `--area 08136065` or several with commas. Without it everywhere */
-internal fun parseRefineAreas(args: List<String>): Set<AreaKey> {
-    if (args.isEmpty()) return emptySet()
-    val keys = if (args.size == 1 && args[0].startsWith("--area=")) args[0].removePrefix("--area=")
-    else args.takeIf { it.size == 2 && it[0] == "--area" }?.get(1)
-    val areas = keys.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-    require(areas.isNotEmpty()) { "Usage: refine [--area 08136065,08136088]" }
-    return areas.map(::AreaKey).toSet()
+/** [field]: only the methods for this column, then there is exactly one kind */
+internal data class RefineTarget(val scope: RefineScope = RefineScope(), val field: RefinedField? = null)
+
+/** In any order: areas like 08136065, kinds like `schools` or `bakery`, or one column like `schools.school_types`. Nothing = everything */
+internal fun parseRefineTarget(args: List<String>): RefineTarget {
+    val (areas, names) = args.partition { arg -> arg.all { it.isDigit() } }
+    val columns = names.filter { '.' in it }
+    require(columns.isEmpty() || names.size == 1) { "Only one column at a time" }
+    val kinds = names.map { name ->
+        val kind = name.substringBefore('.')
+        requireNotNull(AmenityKind.entries.find { it.name.lowercase() in setOf(kind, kind.removeSuffix("s")) }) {
+            "Unknown: $kind. There are: ${AmenityKind.entries.joinToString { it.name.lowercase() }}"
+        }
+    }
+    val field = columns.singleOrNull()?.substringAfter('.')?.let { column ->
+        requireNotNull(RefinedField.entries.find { it.name.lowercase() == column }) { "Unknown column: $column" }
+    }
+    return RefineTarget(RefineScope(areas.map(::AreaKey).toSet(), kinds.toSet()), field)
 }
 
 /** Only what matters to the person who waits. Errors of the libraries still show */
@@ -68,13 +81,14 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
 }
 
 /** Returns false if it failed */
-internal fun refine(context: ApplicationContext, areas: Set<AreaKey> = emptySet()): Boolean {
+internal fun refine(context: ApplicationContext, scope: RefineScope = RefineScope()): Boolean {
     val log = LoggerFactory.getLogger("import")
     val start = Instant.now()
-    log.info("Refining the places{}", if (areas.isEmpty()) "" else areas.joinToString(prefix = " in ") { it.value })
+    val what = scope.kinds.joinToString { it.name.lowercase() }.ifEmpty { "the places" }
+    log.info("Refining {}{}", what, if (scope.areas.isEmpty()) "" else scope.areas.joinToString(prefix = " in ") { it.value })
     try {
-        val checks = context.getBean(RefineAmenities::class.java).run(areas) { step -> describe(step, examples = false).forEach { log.info("  {}", it) } }
-        summary(checks, all = areas.isEmpty()).forEach { log.info("  {}", it) }
+        val checks = context.getBean(RefineAmenities::class.java).run(scope) { step -> describe(step, examples = false).forEach { log.info("  {}", it) } }
+        summary(checks, all = scope.isAll).forEach { log.info("  {}", it) }
         log.info("  done in {}", since(start))
         return true
     } catch (error: Exception) {

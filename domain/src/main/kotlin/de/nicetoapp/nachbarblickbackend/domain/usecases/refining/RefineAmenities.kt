@@ -1,6 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 
-import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
 
@@ -11,9 +11,8 @@ class RefineAmenities(private val steps: List<RefinementStep>, private val store
     }
 
     /**
-     * [areas]: only the places there, the others keep their findings. Empty = all.
      * Each step is also checked. A warning stops nothing, it is for a person. [done]: called after each step
      */
-    fun run(areas: Set<AreaKey> = emptySet(), done: (StepCheck) -> Unit = {}): List<StepCheck> =
-        store.rebuild(areas) { places, save -> refineAndCheck(steps, places, save, {}, done) }
+    fun run(scope: RefineScope = RefineScope(), done: (StepCheck) -> Unit = {}): List<StepCheck> =
+        store.rebuild(scope) { places, save -> refineAndCheck(steps, places, save, {}, done) }
 }

@@ -1,8 +1,8 @@
 package de.nicetoapp.nachbarblickbackend.adapters.database
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
@@ -13,25 +13,27 @@ import org.springframework.transaction.support.TransactionTemplate
 
 class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transaction: TransactionTemplate) : RefinementStore {
 
-    override fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = run(areas, true, work)
+    override fun <T> rebuild(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = run(scope, true, work)
 
-    override fun <T> tryOut(work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = run(emptySet(), false, work)
+    override fun <T> tryOut(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = run(scope, false, work)
 
-    private fun <T> run(areas: Set<AreaKey>, keep: Boolean, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T {
+    private fun <T> run(scope: RefineScope, keep: Boolean, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T {
         // Each key starts with the key of the area around it. The empty pattern % is everywhere
-        val patterns = areas.map { "${it.value}%" }.ifEmpty { listOf("%") }.toTypedArray()
+        val patterns = scope.areas.map { "${it.value}%" }.ifEmpty { listOf("%") }.toTypedArray()
+        val kinds = scope.kinds.ifEmpty { AmenityKind.entries.toSet() }
         val result = transaction.execute { status ->
             if (!keep) status.setRollbackOnly()
             // A second run waits here for the first one, otherwise it would not see and delete its findings. Reading stays possible
             jdbc.execute("LOCK TABLE amenity_refinements IN SHARE ROW EXCLUSIVE MODE")
-            for (area in areas) {
+            for (area in scope.areas) {
                 val hasPlaces = jdbc.queryForObject("SELECT EXISTS (SELECT FROM raw_amenities WHERE municipality_key LIKE ?)", Boolean::class.java, "${area.value}%")!!
                 require(hasPlaces) { "No places in ${area.value}" }
             }
             jdbc.update(
-                "DELETE FROM amenity_refinements r USING raw_amenities a WHERE a.id = r.amenity_id AND a.municipality_key LIKE ANY (?)", patterns,
+                "DELETE FROM amenity_refinements r USING raw_amenities a WHERE a.id = r.amenity_id AND a.municipality_key LIKE ANY (?) AND a.kind = ANY (?)",
+                patterns, kinds.names(),
             )
-            listOf(work(Places(patterns), ::save)) // a list, because T can be null
+            listOf(work(Places(patterns, kinds), ::save)) // a list, because T can be null
         }
         return result.single()
     }
@@ -48,8 +50,8 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
     }
 
     /** Reads through the views, so each step sees what the steps before it have saved */
-    private inner class Places(private val patterns: Array<String>) : RefinablePlaces {
-        override fun of(kind: AmenityKind): List<RefinableAmenity> = jdbc.query(
+    private inner class Places(private val patterns: Array<String>, private val kinds: Set<AmenityKind>) : RefinablePlaces {
+        override fun of(kind: AmenityKind): List<RefinableAmenity> = if (kind !in kinds) emptyList() else jdbc.query(
             """
             SELECT a.id, a.name, a.address, a.website, s.school_types, s.is_private, m.name AS municipality
             FROM amenities a JOIN municipalities m ON m.key = a.municipality_key LEFT JOIN schools s ON s.id = a.id
@@ -66,7 +68,7 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
             kind.name.lowercase(), patterns,
         )
 
-        override fun nested(kind: AmenityKind): List<Pair<Int, Int>> = jdbc.query(
+        override fun nested(kind: AmenityKind): List<Pair<Int, Int>> = if (kind !in kinds) emptyList() else jdbc.query(
             """
             WITH visible AS MATERIALIZED (
                 SELECT a.id, a.location, a.area, coalesce(ST_Area(a.area), 0) AS size
@@ -80,7 +82,7 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
         )
 
         // Only raw tables: through the view PostgreSQL expects a single place and compares each one with all others, for many minutes
-        override fun near(kind: AmenityKind, metres: Int): List<Pair<Int, Int>> = jdbc.query(
+        override fun near(kind: AmenityKind, metres: Int): List<Pair<Int, Int>> = if (kind !in kinds) emptyList() else jdbc.query(
             """
             SELECT a.id AS one, b.id AS other
             FROM raw_amenities a JOIN raw_amenities b
@@ -98,6 +100,10 @@ class JdbcRefinementStore(private val jdbc: JdbcTemplate, private val transactio
         ).firstOrNull()
 
         override fun covers(id: Int): Boolean =
-            jdbc.queryForObject("SELECT municipality_key LIKE ANY (?) FROM raw_amenities WHERE id = ?", Boolean::class.java, patterns, id)!!
+            jdbc.queryForObject(
+                "SELECT municipality_key LIKE ANY (?) AND kind = ANY (?) FROM raw_amenities WHERE id = ?", Boolean::class.java, patterns, kinds.names(), id,
+            )!!
     }
+
+    private fun Set<AmenityKind>.names() = map { it.name.lowercase() }.toTypedArray()
 }

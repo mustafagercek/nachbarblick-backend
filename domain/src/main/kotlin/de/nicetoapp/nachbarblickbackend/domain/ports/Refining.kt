@@ -1,13 +1,13 @@
 package de.nicetoapp.nachbarblickbackend.domain.ports
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 
 /**
- * One way to improve the places: a rule, a file, later also a model or a web search.
- * To add one, implement this and put it in the list in RefiningConfiguration. Later steps win over earlier ones.
+ * One step through all places. Later steps win over earlier ones.
+ * To find a value for a column, implement [ColumnMethod] instead. The order of everything is in RefiningConfiguration.
  */
 interface RefinementStep {
     val name: String
@@ -16,6 +16,17 @@ interface RefinementStep {
     val guesses: Boolean get() = true
 
     fun refine(places: RefinablePlaces): List<Refinement>
+}
+
+/** One way to find the value of one column: a rule, an official list, later also a model or a web search */
+interface ColumnMethod {
+    val name: String
+
+    /** See [RefinementStep.guesses] */
+    val guesses: Boolean get() = true
+
+    /** [places]: those that need a value. Leave out the ones without an answer. Says nothing about other columns */
+    fun find(places: List<RefinableAmenity>): List<Refinement>
 }
 
 /** What a step can see, including the findings of the steps before it */
@@ -29,17 +40,17 @@ interface RefinablePlaces {
     /** Places at most [metres] apart, each pair once. Can contain places that [of] leaves out, skip those */
     fun near(kind: AmenityKind, metres: Int): List<Pair<Int, Int>>
 
-    /** Also finds hidden places and those in other areas. Null if there is no such place */
+    /** Also finds hidden places and those outside of this run. Null if there is no such place */
     fun id(sourceId: String, externalId: String, kind: AmenityKind): Int?
 
-    /** False if this run is only for certain areas and the place is outside. Then no step may say anything about it */
+    /** False if this run is only for certain areas or kinds and this place is not one of them. Then no step may say anything about it */
     fun covers(id: Int): Boolean
 }
 
 interface RefinementStore {
-    /** Like [rebuild] for all areas, but afterwards everything is as before */
-    fun <T> tryOut(work: (RefinablePlaces, save: (step: RefinementStep, order: Int, List<Refinement>) -> Unit) -> T): T
+    /** Like [rebuild], but afterwards everything is as before */
+    fun <T> tryOut(scope: RefineScope, work: (RefinablePlaces, save: (step: RefinementStep, order: Int, List<Refinement>) -> Unit) -> T): T
 
-    /** Deletes the findings in [areas] (empty = everywhere) and lets [work] create them again. All or nothing */
-    fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, save: (step: RefinementStep, order: Int, List<Refinement>) -> Unit) -> T): T
+    /** Deletes the findings in [scope] and lets [work] create them again. All or nothing */
+    fun <T> rebuild(scope: RefineScope, work: (RefinablePlaces, save: (step: RefinementStep, order: Int, List<Refinement>) -> Unit) -> T): T
 }

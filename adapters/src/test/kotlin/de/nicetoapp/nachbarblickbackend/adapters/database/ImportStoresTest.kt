@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.adapters.database
 import de.nicetoapp.nachbarblickbackend.adapters.refining.CorrectionsFromFile
 import de.nicetoapp.nachbarblickbackend.domain.model.*
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.CheckSteps
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.FillColumn
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.HideNoRealSchools
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNested
 import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.MergeNearby
@@ -280,7 +281,7 @@ class ImportStoresTest {
         val file = folder.resolve("corrections.csv")
         fun refine(vararg corrections: String) {
             Files.write(file, listOf("# comment", "source_id,external_id,kind,field,value,reason") + corrections)
-            val steps = listOf(HideNoRealSchools(), SchoolTypeFromName(), MergeNested(listOf(AmenityKind.SCHOOL)), CorrectionsFromFile(file))
+            val steps = listOf(HideNoRealSchools(), FillColumn(AmenityKind.SCHOOL, RefinedField.SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true), MergeNested(listOf(AmenityKind.SCHOOL)), CorrectionsFromFile(file))
             RefineAmenities(steps, JdbcRefinementStore(jdbc, transaction)).run()
         }
         fun schools() = jdbc.queryForList("SELECT concat_ws(' ', external_id, name, address, school_types, is_private) FROM schools ORDER BY 1", String::class.java)
@@ -327,7 +328,7 @@ class ImportStoresTest {
             Amenity("3", AmenityKind.PLAYGROUND, null, null, at, null),
         )
         JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, places, 0), source)
-        RefineAmenities(listOf(SchoolTypeFromName()), JdbcRefinementStore(jdbc, transaction)).run()
+        RefineAmenities(listOf(FillColumn(AmenityKind.SCHOOL, RefinedField.SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true)), JdbcRefinementStore(jdbc, transaction)).run()
         val values = JdbcQualityMeter(jdbc).measure().associate { listOf(it.key.table, it.key.group, it.key.field).joinToString(" ") to (it.filled to it.total) }
         assertEquals(listOf(0 to 2, 1 to 2), listOf("raw_schools  school_types", "schools  school_types").map(values::get))
         assertEquals(listOf(0 to 2, 1 to 2), listOf("raw_schools  complete", "schools  complete").map(values::get))
@@ -365,7 +366,7 @@ class ImportStoresTest {
         val school = Amenity("1", AmenityKind.SCHOOL, "Grundschule", null, at, null, SchoolDetails(emptySet(), null))
         JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, listOf(school), 0), source)
         val firstIsRunning = CountDownLatch(1)
-        fun run() = RefineAmenities(listOf(SchoolTypeFromName()), JdbcRefinementStore(jdbc, transaction)).run {
+        fun run() = RefineAmenities(listOf(FillColumn(AmenityKind.SCHOOL, RefinedField.SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true)), JdbcRefinementStore(jdbc, transaction)).run {
             firstIsRunning.countDown()
             Thread.sleep(500) // time for the second one to start
         }.single().findings
@@ -382,9 +383,9 @@ class ImportStoresTest {
         val places = points.mapIndexed { i, at -> Amenity("$i", AmenityKind.SCHOOL, "Schule $i", null, at, null, SchoolDetails(emptySet(), null)) }
         JdbcAmenityStore(jdbc, transaction).save(AmenityExtract(date, null, places, 0), source)
         val file = folder.resolve("corrections.csv")
-        fun refine(name: String, vararg areas: String) {
+        fun refine(name: String, vararg areas: String, kinds: Set<AmenityKind> = emptySet()) {
             Files.write(file, listOf("source_id,external_id,kind,field,value,reason", "s,0,school,name,$name,", "s,1,school,name,$name,"))
-            RefineAmenities(listOf(HideNoRealSchools(), CorrectionsFromFile(file)), JdbcRefinementStore(jdbc, transaction)).run(areas.map(::AreaKey).toSet())
+            RefineAmenities(listOf(HideNoRealSchools(), CorrectionsFromFile(file)), JdbcRefinementStore(jdbc, transaction)).run(RefineScope(areas.map(::AreaKey).toSet(), kinds))
         }
         fun names() = jdbc.queryForList("SELECT name FROM schools ORDER BY external_id", String::class.java)
 
@@ -395,6 +396,8 @@ class ImportStoresTest {
         refine("third", "08136000", "08136001")
         assertEquals(listOf("third", "third"), names())
         refine("fourth", "08136")
+        assertEquals(listOf("fourth", "fourth"), names())
+        refine("no school", kinds = setOf(AmenityKind.BAKERY))
         assertEquals(listOf("fourth", "fourth"), names())
         assertThrows<IllegalArgumentException> { refine("fifth", "08136001", "09") } // nothing there
         assertEquals(listOf("fourth", "fourth"), names())

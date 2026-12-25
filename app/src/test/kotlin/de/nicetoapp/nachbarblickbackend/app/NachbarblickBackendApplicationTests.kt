@@ -1,9 +1,12 @@
 package de.nicetoapp.nachbarblickbackend.app
 
+import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.QualityChange
 import de.nicetoapp.nachbarblickbackend.domain.model.QualityKey
 import de.nicetoapp.nachbarblickbackend.domain.model.QualityValue
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -38,12 +41,14 @@ class NachbarblickBackendApplicationTests {
     }
 
     @Test
-    fun `reads the areas to refine`() {
-        assertEquals(emptySet<AreaKey>(), parseRefineAreas(emptyList()))
-        assertEquals(setOf(AreaKey("08136065"), AreaKey("08111")), parseRefineAreas(listOf("--area", "08136065,08111")))
-        assertEquals(setOf(AreaKey("08")), parseRefineAreas(listOf("--area=08")))
-        for (wrong in listOf(listOf("--area"), listOf("--area", "8136065"), listOf("--area", "Aalen"), listOf("08136065"), listOf("--area", ""))) {
-            assertThrows<IllegalArgumentException> { parseRefineAreas(wrong) }
+    fun `reads what to refine`() {
+        fun scope(vararg args: String) = parseRefineTarget(args.toList()).scope
+        assertEquals(RefineTarget(), parseRefineTarget(emptyList()))
+        assertEquals(RefineScope(areas = setOf(AreaKey("08136065"), AreaKey("08"))), scope("08136065", "08"))
+        assertEquals(RefineScope(setOf(AreaKey("08136")), setOf(AmenityKind.SCHOOL, AmenityKind.BAKERY)), scope("schools", "08136", "bakery"))
+        assertEquals(RefineTarget(RefineScope(kinds = setOf(AmenityKind.SCHOOL)), RefinedField.SCHOOL_TYPES), parseRefineTarget(listOf("schools.school_types")))
+        for (wrong in listOf(listOf("8136065"), listOf("Aalen"), listOf("schools.typo"), listOf("schools.name", "bakery"), listOf("--area", "08136"))) {
+            assertThrows<IllegalArgumentException> { parseRefineTarget(wrong) }
         }
     }
 

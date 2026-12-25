@@ -13,6 +13,11 @@ data class RefinableAmenity(
     val website: String? = null,
 )
 
+/** What to refine. Empty = all [areas], all [kinds]. Everything else keeps its findings */
+data class RefineScope(val areas: Set<AreaKey> = emptySet(), val kinds: Set<AmenityKind> = emptySet()) {
+    val isAll get() = areas.isEmpty() && kinds.isEmpty()
+}
+
 /** What a step can say about a place */
 enum class RefinedField { HIDDEN, DUPLICATE_OF, NAME, ADDRESS, WEBSITE, SCHOOL_TYPES, IS_PRIVATE }
 

@@ -1,8 +1,8 @@
 package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
@@ -19,8 +19,8 @@ class CheckStepsTest {
     /** Applies hidden and types, like the views in the database */
     private class Store(private val places: List<RefinableAmenity>) : RefinementStore, RefinablePlaces {
         private val saved = mutableListOf<Refinement>()
-        override fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = throw UnsupportedOperationException()
-        override fun <T> tryOut(work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = work(this) { _, _, found -> saved += found }
+        override fun <T> rebuild(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = throw UnsupportedOperationException()
+        override fun <T> tryOut(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = work(this) { _, _, found -> saved += found }
         override fun of(kind: AmenityKind) = places.filter { place -> place.kind == kind && saved.none { it.amenityId == place.id && it.field in setOf(HIDDEN, DUPLICATE_OF) } }.map { place ->
             val types = saved.lastOrNull { it.amenityId == place.id && it.field == SCHOOL_TYPES }?.value ?: return@map place
             place.copy(schoolTypes = types.trim('{', '}').split(',').map { SchoolType.valueOf(it.uppercase()) }.toSet())
@@ -40,7 +40,7 @@ class CheckStepsTest {
                 school(6, "Volkshochschule", PRIMARY), school(7, null),
             ),
         )
-        val (hide, types) = CheckSteps(listOf(HideNoRealSchools(), SchoolTypeFromName()), store).run()
+        val (hide, types) = CheckSteps(listOf(HideNoRealSchools(), FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true)), store).run()
 
         assertEquals(listOf(7, 5), hide.kinds.getValue(AmenityKind.SCHOOL).let { listOf(it.before.total, it.after.total) })
         assertEquals(listOf("Volkshochschule {primary}: no regular school"), hide.suspicious)
@@ -83,7 +83,7 @@ class CheckStepsTest {
 
         // 2 of 20 are wrong
         val known = (1..20).map { if (it <= 2) school(it, "Gymnasium", PRIMARY) else school(it, "Grundschule", PRIMARY) }
-        val names = CheckSteps(listOf(SchoolTypeFromName()), Store(known)).run().single()
+        val names = CheckSteps(listOf(FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true)), Store(known)).run().single()
         assertEquals(listOf("fine-tune: school_types is right in only 18 of 20 cases the source knows, should be 95 %"), names.warnings)
         assertEquals(true, names.isUseless) // the source knows them all
     }

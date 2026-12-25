@@ -9,20 +9,22 @@ import kotlin.system.exitProcess
 @SpringBootApplication
 class NachbarblickBackendApplication
 
-/** Without arguments: the API. `import [--only areas,population] [--fresh]`: runs the imports and ends. `refine [--area 08136065]`: only refines the places. `quality`: shows how complete the data is. `check-steps`: shows what each refining step adds and how often it is right */
+/** Without arguments: the API. `import [--only areas,population] [--fresh]`: runs the imports and ends. `refine [schools] [08136065]`: only refines the places. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right */
 fun main(args: Array<String>) {
     val command = args.firstOrNull()
     if (command == "import" || command == "refine" || command == "quality" || command == "check-steps") {
         val options = if (command == "import") parseImportOptions(args.drop(1)) else ImportOptions()
-        val areas = if (command == "refine") parseRefineAreas(args.drop(1)) else emptySet()
+        val target = if (command == "refine" || command == "check-steps") parseRefineTarget(args.drop(1)) else RefineTarget()
+        // Merging needs all columns, so saving only one would not fit the rest
+        require(command != "refine" || target.field == null) { "refine works on whole kinds, e.g. schools. For one column there is check-steps" }
         val context = SpringApplicationBuilder(NachbarblickBackendApplication::class.java).web(WebApplicationType.NONE)
             .properties(IMPORT_LOGGING).run()
         val ok = context.use {
             when (command) {
                 "quality" -> quality(it, save = false)
-                "check-steps" -> checkSteps(it)
-                // The history is about all areas, so not after only some
-                "refine" -> refine(it, areas) && (areas.isNotEmpty() || quality(it, save = true))
+                "check-steps" -> checkSteps(it, target)
+                // The history is about all places, so not after only some
+                "refine" -> refine(it, target.scope) && (!target.scope.isAll || quality(it, save = true))
                 else -> runImports(it, options)
             }
         }

@@ -1,5 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
 
@@ -11,6 +12,6 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
  */
 class CheckSteps(private val steps: List<RefinementStep>, private val store: RefinementStore) {
     /** [started] and [done]: called for each step right away, because all together take a while */
-    fun run(started: (String) -> Unit = {}, done: (StepCheck) -> Unit = {}): List<StepCheck> =
-        store.tryOut { places, save -> refineAndCheck(steps, places, save, started, done) }
+    fun run(scope: RefineScope = RefineScope(), started: (String) -> Unit = {}, done: (StepCheck) -> Unit = {}): List<StepCheck> =
+        store.tryOut(scope) { places, save -> refineAndCheck(steps, places, save, started, done) }
 }

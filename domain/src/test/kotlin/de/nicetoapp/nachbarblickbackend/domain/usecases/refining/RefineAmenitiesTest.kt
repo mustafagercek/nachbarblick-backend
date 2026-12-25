@@ -1,8 +1,8 @@
 package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
@@ -15,6 +15,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class RefineAmenitiesTest {
+    private val TYPES = FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true)
+    private val WEB_ADDRESS = FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromWebAddress(), onlyGaps = true)
+    private val IS_PRIVATE_NAME = FillColumn(AmenityKind.SCHOOL, IS_PRIVATE, SchoolIsPrivateFromName(), onlyGaps = true)
+
     private fun school(id: Int, name: String?, vararg types: SchoolType, address: String? = null, isPrivate: Boolean? = null, website: String? = null) =
         RefinableAmenity(id, AmenityKind.SCHOOL, name, address, types.toSet(), isPrivate, municipality = "Aalen", website = website)
 
@@ -49,7 +53,7 @@ class RefineAmenitiesTest {
 
     @Test
     fun `finds the types in the web address`() {
-        fun types(name: String, website: String?, vararg known: SchoolType) = SchoolTypeFromWebsite().on(school(1, name, *known, website = website)).map { it.third }
+        fun types(name: String, website: String?, vararg known: SchoolType) = WEB_ADDRESS.on(school(1, name, *known, website = website)).map { it.third }
         assertEquals(listOf("{gemeinschaftsschule}"), types("Pestalozzischule", "https://www.pestalozzi-gms.de/start"))
         assertEquals(listOf("{hauptschule,realschule}"), types("Sulzbergschule", "http://www.wrs-rs-tal.de"))
         assertEquals(listOf("{special_needs}"), types("Schule", "https://foerderschule-aalen.de"))
@@ -63,7 +67,7 @@ class RefineAmenitiesTest {
 
     @Test
     fun `finds the types in the name`() {
-        fun types(name: String, vararg known: SchoolType) = SchoolTypeFromName().on(school(1, name, *known)).filter { it.second == SCHOOL_TYPES }.map { it.third }
+        fun types(name: String, vararg known: SchoolType) = TYPES.on(school(1, name, *known)).filter { it.second == SCHOOL_TYPES }.map { it.third }
         assertEquals(listOf("{gymnasium}"), types("Scheffelgymnasium"))
         assertEquals(listOf("{primary,hauptschule}"), types("Schillerschule Grund- und Werkrealschule"))
         assertEquals(listOf("{primary,hauptschule,realschule}"), types("Grund-, Werkreal- und Realschule"))
@@ -75,14 +79,14 @@ class RefineAmenitiesTest {
 
     @Test
     fun `private only if the name says so and nothing else is known`() {
-        fun isPrivate(name: String, known: Boolean? = null) = SchoolTypeFromName().on(school(1, name, isPrivate = known)).any { it.second == IS_PRIVATE }
+        fun isPrivate(name: String, known: Boolean? = null) = IS_PRIVATE_NAME.on(school(1, name, isPrivate = known)).any { it.second == IS_PRIVATE }
         assertEquals(listOf(true, false, false, false),
             listOf(isPrivate("Freie Waldorfschule Aalen"), isPrivate("Freie Schule", known = false), isPrivate("Grundschule Freiburg"), isPrivate("Katholische Grundschule")))
     }
 
     @Test
     fun `public if the name says so`() {
-        fun isPrivate(name: String) = SchoolTypeFromName().on(school(1, name)).singleOrNull { it.second == IS_PRIVATE }?.third
+        fun isPrivate(name: String) = IS_PRIVATE_NAME.on(school(1, name)).singleOrNull { it.second == IS_PRIVATE }?.third
         assertEquals(listOf("false", "false", null, "true"),
             listOf("Städtisches Kolleg", "Staatliches Kolleg", "Staatlich anerkannte Schule", "Christliche Schule Aalen e.V.").map(::isPrivate))
     }
@@ -182,12 +186,12 @@ class RefineAmenitiesTest {
     fun `runs the steps in order`() {
         val saved = mutableListOf<String>()
         val store = object : RefinementStore {
-            override fun <T> tryOut(work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = throw UnsupportedOperationException()
-            override fun <T> rebuild(areas: Set<AreaKey>, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T) =
+            override fun <T> tryOut(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = throw UnsupportedOperationException()
+            override fun <T> rebuild(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T) =
                 work(Places(listOf(school(1, null)), emptyList())) { step, order, found -> saved += "$order ${step.name} ${found.size}" }
         }
-        val result = RefineAmenities(listOf(HideNoRealSchools(), SchoolTypeFromName()), store).run()
-        assertEquals(listOf("0 no_real_school 1", "1 school_type_from_name 0"), saved)
+        val result = RefineAmenities(listOf(HideNoRealSchools(), TYPES), store).run()
+        assertEquals(listOf("0 no_real_school 1", "1 school_types_from_name 0"), saved)
         assertEquals(mapOf(HIDDEN to 1), result.first().findings)
         assertThrows<IllegalArgumentException> { RefineAmenities(listOf(HideNoRealSchools(), HideNoRealSchools()), store) }
     }

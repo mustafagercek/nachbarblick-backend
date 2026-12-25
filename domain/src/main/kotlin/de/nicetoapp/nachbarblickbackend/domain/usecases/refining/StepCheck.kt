@@ -98,7 +98,7 @@ private fun fields(kind: AmenityKind) = listOfNotNull(
     SCHOOL_TYPES.takeIf { kind == AmenityKind.SCHOOL }, IS_PRIVATE.takeIf { kind == AmenityKind.SCHOOL },
 )
 
-private fun RefinableAmenity.knows(field: RefinedField) = when (field) {
+internal fun RefinableAmenity.knows(field: RefinedField) = when (field) {
     NAME -> name != null
     ADDRESS -> address != null
     WEBSITE -> website != null
