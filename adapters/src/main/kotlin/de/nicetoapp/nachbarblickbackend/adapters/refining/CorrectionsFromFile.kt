@@ -4,7 +4,7 @@ import de.nicetoapp.nachbarblickbackend.adapters.util.importLog
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
-import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
+import de.nicetoapp.nachbarblickbackend.domain.model.columns
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 import org.apache.commons.csv.CSVFormat
@@ -21,25 +21,25 @@ class CorrectionsFromFile(private val file: Path) : RefinementStep {
             .setHeader().setSkipHeaderRecord(true).get()
         format.parse(reader).mapNotNull { row ->
             try {
-                val kind = AmenityKind.valueOf(row["kind"].uppercase())
+                // Each kind is refined on its own
+                if (AmenityKind.valueOf(row["kind"].uppercase()) != places.kind) return@mapNotNull null
                 val field = RefinedField.valueOf(row["field"].uppercase())
-                require(field !in setOf(RefinedField.NAME, RefinedField.WEBSITE) || !kind.personalNames) { "$kind must not have a name or website" }
-                val id = places.id(row["source_id"], row["external_id"], kind)
+                require(field in ROW_FIELDS + places.kind.columns) { "${places.kind} has no $field that can be corrected" }
+                val id = places.id(row["source_id"], row["external_id"])
                 if (id == null) importLog.warn("  correction for an unknown place: {} {} {}", row["source_id"], row["external_id"], row["kind"])
-                id?.takeIf(places::covers)?.let { Refinement(it, field, value(field, row["value"], places, row["source_id"], kind), row["reason"].ifEmpty { "by hand" }) }
+                id?.takeIf(places::covers)?.let { Refinement(it, field, value(field, row["value"], places, row["source_id"]), row["reason"].ifEmpty { "by hand" }) }
             } catch (error: IllegalArgumentException) {
                 throw IllegalArgumentException("$file, entry ${row.recordNumber}: ${error.message}", error)
             }
         }
     }
 
-    private fun value(field: RefinedField, text: String, places: RefinablePlaces, sourceId: String, kind: AmenityKind): String? = when (field) {
-        RefinedField.HIDDEN, RefinedField.IS_PRIVATE -> text.lowercase().toBooleanStrict().toString()
-        RefinedField.SCHOOL_TYPES -> text.split(';').map { it.trim() }.filter { it.isNotEmpty() }
-            .map { SchoolType.valueOf(it.uppercase()) }.distinct().joinToString(",", "{", "}") { it.name.lowercase() }
+    private fun value(field: RefinedField, text: String, places: RefinablePlaces, sourceId: String): String? =
+        if (field != RefinedField.DUPLICATE_OF) field.parse(text)
         // The file has the id of the source, because our own changes with every reset
-        RefinedField.DUPLICATE_OF -> text.ifEmpty { null }
-            ?.let { requireNotNull(places.id(sourceId, it, kind)) { "No place $it" }.toString() }
-        RefinedField.NAME, RefinedField.ADDRESS, RefinedField.WEBSITE -> text.ifEmpty { null }
+        else text.ifEmpty { null }?.let { requireNotNull(places.id(sourceId, it)) { "No place $it" }.toString() }
+
+    private companion object {
+        val ROW_FIELDS = listOf(RefinedField.HIDDEN, RefinedField.DUPLICATE_OF)
     }
 }

@@ -5,7 +5,6 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.ports.ColumnMethod
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -16,57 +15,43 @@ class RefinementPlanTest {
         override fun find(places: List<RefinableAmenity>) = places.filter { it.id in ids }.map { Refinement(it.id, ADDRESS, name, "") }
     }
 
-    /** Applies the steps one after the other, the last finding counts */
-    private fun addresses(plan: ColumnPlan, vararg places: Pair<Int, String?>): Map<Int, String?> {
-        val current = places.toMap().toMutableMap()
-        for (step in plan.steps) {
-            val visible = object : RefinablePlaces {
-                override fun of(kind: AmenityKind) = current.map { RefinableAmenity(it.key, kind, "A", it.value) }
-                override fun nested(kind: AmenityKind) = emptyList<Pair<Int, Int>>()
-                override fun near(kind: AmenityKind, metres: Int) = emptyList<Pair<Int, Int>>()
-                override fun id(sourceId: String, externalId: String, kind: AmenityKind): Int? = null
-                override fun covers(id: Int) = true
-            }
-            step.refine(visible).forEach { current[it.amenityId] = it.value }
-        }
-        return current
-    }
-
     @Test
     fun `the strongest method with an answer wins`() {
-        val plan = ColumnPlan(AmenityKind.SCHOOL, ADDRESS, listOf(Method("best", 1), Method("good", 1, 2), WhatTheSourceSays, Method("weak", 1, 2, 3, 4), Method("weakest", 4, 5)))
-        assertEquals(
-            mapOf(1 to "best", 2 to "good", 3 to "source", 4 to "weak", 5 to "weakest", 6 to null),
-            addresses(plan, 1 to "source", 2 to null, 3 to "source", 4 to null, 5 to null, 6 to null),
-        )
+        val plan = ColumnPlan(ADDRESS, Method("best", 1), Method("good", 1, 2), WhatTheSourceSays, Method("weak", 1, 2, 3, 4), Method("weakest", 4, 5))
+        val store = FakeStore((1..6).map { place(it, AmenityKind.BAKERY, ADDRESS to if (it == 1 || it == 3) "source" else null) })
+        RefineAmenities(RefinementPlan(listOf(TablePlan(AmenityKind.BAKERY, columns = listOf(plan))), emptyList()), store).run()
+        assertEquals(listOf("best", "good", "source", "weak", "weakest", null), store.places(AmenityKind.BAKERY).all().map { it.address })
     }
 
     @Test
     fun `a method must stay in its column`() {
         val step = FillColumn(AmenityKind.SCHOOL, NAME, Method("wrong", 1), onlyGaps = false)
-        val places = listOf(RefinableAmenity(1, AmenityKind.SCHOOL, "A", null))
-        assertThrows<IllegalStateException> {
-            step.refine(object : RefinablePlaces {
-                override fun of(kind: AmenityKind) = places
-                override fun nested(kind: AmenityKind) = emptyList<Pair<Int, Int>>()
-                override fun near(kind: AmenityKind, metres: Int) = emptyList<Pair<Int, Int>>()
-                override fun id(sourceId: String, externalId: String, kind: AmenityKind): Int? = null
-                override fun covers(id: Int) = true
-            })
-        }
+        assertThrows<IllegalStateException> { step.refine(FakePlaces(AmenityKind.SCHOOL) { listOf(school(1, "A")) }) }
     }
 
     @Test
     fun `only the steps for one column`() {
-        val types = ColumnPlan(AmenityKind.SCHOOL, SCHOOL_TYPES, listOf(WhatTheSourceSays, SchoolTypeFromName(), SchoolTypeFromWebAddress()))
-        val address = ColumnPlan(AmenityKind.SCHOOL, ADDRESS, listOf(WhatTheSourceSays, Method("from_list")))
-        val plan = RefinementPlan(listOf(HideNoRealSchools()), listOf(types, address), listOf(HideSchoolBuildings()), emptyList())
+        val types = ColumnPlan(SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName(), SchoolTypeFromWebAddress())
+        val address = ColumnPlan(ADDRESS, WhatTheSourceSays, Method("from_list"))
+        val table = TablePlan(AmenityKind.SCHOOL, listOf(HideNoRealSchools()), listOf(types, address), listOf(HideSchoolBuildings()))
+        val plan = RefinementPlan(listOf(table, TablePlan(AmenityKind.BAKERY)), emptyList())
         assertEquals(
-            listOf("no_real_school", "school_types_from_name", "school_types_from_web_address", "school_address_from_list", "school_buildings"), plan.steps.map { it.name },
+            listOf("no_real_school", "school_types_from_name", "school_types_from_web_address", "address_from_list", "school_buildings"), plan.steps(AmenityKind.SCHOOL).map { it.name },
         )
-        assertEquals(listOf("no_real_school", "school_address_from_list"), plan.only(AmenityKind.SCHOOL, ADDRESS).map { it.name })
-        assertThrows<IllegalArgumentException> { plan.only(AmenityKind.BAKERY, ADDRESS) }
-        assertThrows<IllegalArgumentException> { ColumnPlan(AmenityKind.SCHOOL, ADDRESS, listOf(Method("a"))) } // where is the source?
-        assertThrows<IllegalArgumentException> { RefinementPlan(emptyList(), listOf(address, address), emptyList(), emptyList()) }
+        assertEquals(listOf("no_real_school", "address_from_list"), plan.steps(AmenityKind.SCHOOL, ADDRESS).map { it.name })
+        assertThrows<IllegalArgumentException> { plan.steps(AmenityKind.BAKERY, ADDRESS) }
+        assertThrows<IllegalArgumentException> { ColumnPlan(ADDRESS, Method("a")) } // where is the source?
+        assertThrows<IllegalArgumentException> { TablePlan(AmenityKind.SCHOOL, columns = listOf(address, address)) }
+        assertThrows<IllegalArgumentException> { TablePlan(AmenityKind.BAKERY, columns = listOf(types)) } // a bakery has no school type
+        assertThrows<IllegalArgumentException> { RefinementPlan(listOf(table, table), emptyList()) }
+    }
+
+    @Test
+    fun `reads values written by hand`() {
+        assertEquals(listOf("{primary,realschule}", "{}", "true", "350", null), listOf(
+            SCHOOL_TYPES.parse("realschule; primary"), SCHOOL_TYPES.parse(""), IS_PRIVATE.parse("TRUE"), BEDS.parse("350"), BEDS.parse("")))
+        for ((field, wrong) in listOf(SCHOOL_TYPES to "primry", IS_PRIVATE to "yes", BEDS to "-1", BEDS to "many", EMERGENCY_LEVEL to "4")) {
+            assertThrows<IllegalArgumentException> { field.parse(wrong) }
+        }
     }
 }

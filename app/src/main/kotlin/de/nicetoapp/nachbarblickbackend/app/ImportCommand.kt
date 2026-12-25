@@ -87,8 +87,9 @@ internal fun refine(context: ApplicationContext, scope: RefineScope = RefineScop
     val what = scope.kinds.joinToString { it.name.lowercase() }.ifEmpty { "the places" }
     log.info("Refining {}{}", what, if (scope.areas.isEmpty()) "" else scope.areas.joinToString(prefix = " in ") { it.value })
     try {
-        val checks = context.getBean(RefineAmenities::class.java).run(scope) { step -> describe(step, examples = false).forEach { log.info("  {}", it) } }
-        summary(checks, all = scope.isAll).forEach { log.info("  {}", it) }
+        val tables = context.getBean(RefineAmenities::class.java).run(scope) { table -> summary(table).forEach { log.info("{}", it) } }
+        if (tables.none { it.isChanged }) log.info("  nothing to refine")
+        advice(tables, all = scope.isAll).forEach { log.info("  {}", it) }
         log.info("  done in {}", since(start))
         return true
     } catch (error: Exception) {

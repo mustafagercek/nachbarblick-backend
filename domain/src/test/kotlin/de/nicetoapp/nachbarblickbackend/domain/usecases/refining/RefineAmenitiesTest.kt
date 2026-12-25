@@ -4,37 +4,21 @@ import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
-import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType
 import de.nicetoapp.nachbarblickbackend.domain.model.SchoolType.*
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
-import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 
 class RefineAmenitiesTest {
-    private val TYPES = FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true)
-    private val WEB_ADDRESS = FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromWebAddress(), onlyGaps = true)
-    private val IS_PRIVATE_NAME = FillColumn(AmenityKind.SCHOOL, IS_PRIVATE, SchoolIsPrivateFromName(), onlyGaps = true)
-
-    private fun school(id: Int, name: String?, vararg types: SchoolType, address: String? = null, isPrivate: Boolean? = null, website: String? = null) =
-        RefinableAmenity(id, AmenityKind.SCHOOL, name, address, types.toSet(), isPrivate, municipality = "Aalen", website = website)
-
-    private class Places(private val all: List<RefinableAmenity>, private val pairs: List<Pair<Int, Int>>) : RefinablePlaces {
-        override fun of(kind: AmenityKind) = all.filter { it.kind == kind }
-        override fun nested(kind: AmenityKind) = pairs
-        override fun near(kind: AmenityKind, metres: Int) = pairs
-        override fun id(sourceId: String, externalId: String, kind: AmenityKind): Int? = null
-        override fun covers(id: Int) = true
-    }
+    private val types = FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromName(), onlyGaps = true)
+    private val webAddress = FillColumn(AmenityKind.SCHOOL, SCHOOL_TYPES, SchoolTypeFromWebAddress(), onlyGaps = true)
+    private val privateFromName = FillColumn(AmenityKind.SCHOOL, IS_PRIVATE, SchoolIsPrivateFromName(), onlyGaps = true)
 
     private fun RefinementStep.on(vararg places: RefinableAmenity, nested: List<Pair<Int, Int>> = emptyList()) =
-        refine(Places(places.toList(), nested)).map { Triple(it.amenityId, it.field, it.value) }
+        refine(FakePlaces(places.first().kind, nested) { places.toList() }).map { Triple(it.amenityId, it.field, it.value) }
 
-    private fun merge(vararg places: RefinableAmenity, nested: List<Pair<Int, Int>>) =
-        MergeNested(listOf(AmenityKind.SCHOOL)).on(*places, nested = nested)
+    private fun merge(vararg places: RefinableAmenity, nested: List<Pair<Int, Int>>) = MergeNested().on(*places, nested = nested)
 
     @Test
     fun `hides what is no regular school`() {
@@ -53,7 +37,7 @@ class RefineAmenitiesTest {
 
     @Test
     fun `finds the types in the web address`() {
-        fun types(name: String, website: String?, vararg known: SchoolType) = WEB_ADDRESS.on(school(1, name, *known, website = website)).map { it.third }
+        fun types(name: String, website: String?, vararg known: SchoolType) = webAddress.on(school(1, name, *known, website = website)).map { it.third }
         assertEquals(listOf("{gemeinschaftsschule}"), types("Pestalozzischule", "https://www.pestalozzi-gms.de/start"))
         assertEquals(listOf("{hauptschule,realschule}"), types("Sulzbergschule", "http://www.wrs-rs-tal.de"))
         assertEquals(listOf("{special_needs}"), types("Schule", "https://foerderschule-aalen.de"))
@@ -67,7 +51,7 @@ class RefineAmenitiesTest {
 
     @Test
     fun `finds the types in the name`() {
-        fun types(name: String, vararg known: SchoolType) = TYPES.on(school(1, name, *known)).filter { it.second == SCHOOL_TYPES }.map { it.third }
+        fun types(name: String, vararg known: SchoolType) = types.on(school(1, name, *known)).filter { it.second == SCHOOL_TYPES }.map { it.third }
         assertEquals(listOf("{gymnasium}"), types("Scheffelgymnasium"))
         assertEquals(listOf("{primary,hauptschule}"), types("Schillerschule Grund- und Werkrealschule"))
         assertEquals(listOf("{primary,hauptschule,realschule}"), types("Grund-, Werkreal- und Realschule"))
@@ -79,27 +63,27 @@ class RefineAmenitiesTest {
 
     @Test
     fun `private only if the name says so and nothing else is known`() {
-        fun isPrivate(name: String, known: Boolean? = null) = IS_PRIVATE_NAME.on(school(1, name, isPrivate = known)).any { it.second == IS_PRIVATE }
+        fun isPrivate(name: String, known: Boolean? = null) = privateFromName.on(school(1, name, isPrivate = known)).any { it.second == IS_PRIVATE }
         assertEquals(listOf(true, false, false, false),
             listOf(isPrivate("Freie Waldorfschule Aalen"), isPrivate("Freie Schule", known = false), isPrivate("Grundschule Freiburg"), isPrivate("Katholische Grundschule")))
     }
 
     @Test
     fun `public if the name says so`() {
-        fun isPrivate(name: String) = IS_PRIVATE_NAME.on(school(1, name)).singleOrNull { it.second == IS_PRIVATE }?.third
+        fun isPrivate(name: String) = privateFromName.on(school(1, name)).singleOrNull { it.second == IS_PRIVATE }?.third
         assertEquals(listOf("false", "false", null, "true"),
             listOf("Städtisches Kolleg", "Staatliches Kolleg", "Staatlich anerkannte Schule", "Christliche Schule Aalen e.V.").map(::isPrivate))
     }
 
     @Test
     fun `a duplicate gives its website`() {
-        val result = MergeNearby(listOf(AmenityKind.SCHOOL)).on(school(1, "A", address = "Weg 1"), school(2, "A", website = "https://a.de"), nested = listOf(1 to 2))
+        val result = MergeNearby().on(school(1, "A", address = "Weg 1"), school(2, "A", website = "https://a.de"), nested = listOf(1 to 2))
         assertEquals(setOf(Triple(2, DUPLICATE_OF, "1"), Triple(1, WEBSITE, "https://a.de")), result.toSet())
     }
 
     @Test
     fun `the same name nearby becomes one`() {
-        fun nearby(vararg places: RefinableAmenity, near: List<Pair<Int, Int>>) = MergeNearby(listOf(AmenityKind.SCHOOL)).on(*places, nested = near).toSet()
+        fun nearby(vararg places: RefinableAmenity, near: List<Pair<Int, Int>>) = MergeNearby().on(*places, nested = near).toSet()
 
         // the one with an address stays and gets what the other one knows
         assertEquals(
@@ -183,16 +167,30 @@ class RefineAmenitiesTest {
     }
 
     @Test
-    fun `runs the steps in order`() {
-        val saved = mutableListOf<String>()
-        val store = object : RefinementStore {
-            override fun <T> tryOut(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T): T = throw UnsupportedOperationException()
-            override fun <T> rebuild(scope: RefineScope, work: (RefinablePlaces, (RefinementStep, Int, List<Refinement>) -> Unit) -> T) =
-                work(Places(listOf(school(1, null)), emptyList())) { step, order, found -> saved += "$order ${step.name} ${found.size}" }
-        }
-        val result = RefineAmenities(listOf(HideNoRealSchools(), TYPES), store).run()
-        assertEquals(listOf("0 no_real_school 1", "1 school_types_from_name 0"), saved)
-        assertEquals(mapOf(HIDDEN to 1), result.first().findings)
-        assertThrows<IllegalArgumentException> { RefineAmenities(listOf(HideNoRealSchools(), HideNoRealSchools()), store) }
+    fun `merges by lists only if they fit, for every kind`() {
+        fun doctor(id: Int, specialties: String?, address: String? = null) = place(id, AmenityKind.DOCTOR, NAME to "Praxis", SPECIALTIES to specialties, ADDRESS to address)
+        val near = listOf(1 to 2)
+        assertEquals(emptyList<Any>(), MergeNearby().on(doctor(1, "{general}"), doctor(2, "{urology}"), nested = near))
+        // Doctors have no names in reality, this only shows that other lists work the same
+        assertEquals(setOf(Triple(1, DUPLICATE_OF, "2"), Triple(2, SPECIALTIES, "{general,internal}")),
+            MergeNearby().on(doctor(1, "{general,internal}"), doctor(2, "{general}", "Weg 1"), nested = near).toSet())
+    }
+
+    @Test
+    fun `refines each kind with its own steps`() {
+        val store = FakeStore(listOf(school(1, null), school(2, "Remsgymnasium"), place(3, AmenityKind.BAKERY, NAME to null)))
+        val plan = RefinementPlan(
+            listOf(
+                TablePlan(AmenityKind.SCHOOL, filter = listOf(HideNoRealSchools()), columns = listOf(ColumnPlan(SCHOOL_TYPES, WhatTheSourceSays, SchoolTypeFromName()))),
+                TablePlan(AmenityKind.BAKERY, merge = listOf(MergeNearby())),
+            ),
+            emptyList(),
+        )
+        val (schools, bakeries) = RefineAmenities(plan, store).run()
+        assertEquals(listOf("0 no_real_school" to 1, "1 school_types_from_name" to 2), store.saved.map { it.first to it.second.amenityId })
+        assertEquals(listOf(2, 1), listOf(schools.before.total, schools.after.total))
+        assertEquals(listOf(true, false), listOf(schools.isChanged, bakeries.isChanged))
+        assertEquals(listOf("merge_nearby"), uselessSteps(listOf(schools, bakeries)))
+        assertEquals(listOf(AmenityKind.BAKERY), RefineAmenities(plan, store).run(RefineScope(kinds = setOf(AmenityKind.BAKERY))).map { it.kind })
     }
 }

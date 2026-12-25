@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS raw_hospitals (
 -- Created again with each run. If several steps say something about the same field, the last step wins
 CREATE TABLE IF NOT EXISTS amenity_refinements (
     amenity_id        integer NOT NULL REFERENCES raw_amenities(id) ON DELETE CASCADE,
-    field             text NOT NULL,  -- hidden, duplicate_of, name, address, website, school_types, is_private
+    field             text NOT NULL,  -- hidden, duplicate_of, or the name of a column
     step_order        integer NOT NULL,
     step              text NOT NULL,
     value             text,  -- empty = explicitly nothing, e.g. no duplicate
@@ -267,14 +267,20 @@ SELECT a.*,
     coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'is_private' ORDER BY step_order DESC LIMIT 1)::boolean, s.is_private) AS is_private
 FROM amenities a JOIN raw_schools s ON s.amenity_id = a.id;
 
--- No step refines these details yet
 CREATE VIEW doctors AS
-SELECT a.*, d.specialties FROM amenities a JOIN raw_doctors d ON d.amenity_id = a.id;
+SELECT a.*,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'specialties' ORDER BY step_order DESC LIMIT 1)::text[], d.specialties) AS specialties
+FROM amenities a JOIN raw_doctors d ON d.amenity_id = a.id;
 
 CREATE VIEW hospitals AS
-SELECT a.*, h.beds, h.emergency_level, h.children_emergency_level, h.departments
+SELECT a.*,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'beds' ORDER BY step_order DESC LIMIT 1)::integer, h.beds) AS beds,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'emergency_level' ORDER BY step_order DESC LIMIT 1)::integer, h.emergency_level) AS emergency_level,
+    coalesce((SELECT value FROM amenity_refinements r WHERE r.amenity_id = a.id AND field = 'children_emergency_level' ORDER BY step_order DESC LIMIT 1)::integer, h.children_emergency_level) AS children_emergency_level,
+    h.departments
 FROM amenities a JOIN raw_hospitals h ON h.amenity_id = a.id;
 
+-- No step refines these details yet
 CREATE VIEW charging_stations AS
 SELECT a.*, c.max_power_kw, c.charging_points, c.fast_charging, c.plug_types, c.operating_since
 FROM amenities a JOIN raw_charging_stations c ON c.amenity_id = a.id;

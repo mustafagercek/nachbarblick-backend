@@ -12,7 +12,8 @@ Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
 - [x] Details in eigenen Tabellen: `schools` (Schulart, privat), `doctors` (Fachrichtung), `hospitals` (Betten, Notfallstufe, Abteilungen)
 - [x] Verfeinerung (`RefineAmenities`, `scripts/refine.sh`): Rohdaten in `raw_…`, Ergebnisse je Schritt in `amenity_refinements`, App liest nur die Views ohne Präfix (`amenities`, `schools`, `doctors`, `hospitals`, `charging_stations`)
 - [x] Schritte: keine echten Schulen ausblenden · Schulart aus Namen und Webadresse · Kitas, Hochschulen, übrige Hallen und Schulhöfe ausblenden · Doppeltes in Umrissen zusammenfassen · gleicher Name bis 50 m zusammenfassen (nicht Ladesäulen, Kliniken) · Korrekturen aus `data/amenity-corrections.csv`
-- [x] Aufbau (`RefinementPlan`): erst filtern, dann je Spalte die Methoden (stärkste zuerst, `WhatTheSourceSays` = Wert der Quelle), dann zusammenfassen, zuletzt Korrekturen
+- [x] Aufbau (`RefinementPlan`, je Art ein `TablePlan`, für alle Orte gleich): erst filtern, dann je Spalte die Methoden (stärkste zuerst, `WhatTheSourceSays` = Wert der Quelle), dann zusammenfassen, zuletzt Korrekturen
+- [ ] Genauigkeit: 100–200 zufällige Schulen von Hand prüfen (`data/school-truth.csv`), nicht zum Schreiben von Regeln verwenden
 - [ ] Amtliche Schulliste (Kultusministerium BW, WFS) als stärkste Methode für Schulart und Adresse, ergänzt fehlende Schulen
 - [x] Datenqualität (`scripts/quality.sh`): je Tabelle, wie viele Zeilen die wichtigen Felder haben · Verlauf in `data/quality-history.csv` · neue Tabellen in `QualityChecks.kt` eintragen, ein Test prüft das
 - [x] Prüfung nach jedem Schritt (`StepCheck`, in `refine.sh` und `check-steps.sh`): neue und verlorene Werte, Anteile, Übereinstimmung mit der Quelle · warnt bei Verschlechterung, unter 95 % richtig oder ohne Wirkung

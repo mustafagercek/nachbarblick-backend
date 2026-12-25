@@ -2,7 +2,8 @@
 #
 # source_id, external_id, kind: from the table raw_amenities, e.g. osm,w91923715,school
 # field:  hidden (true/false), duplicate_of (external_id, empty = no duplicate), name, address, website,
-#         school_types (several with ;), is_private (true/false)
+#         school_types (several with ;), is_private (true/false), specialties (several with ;),
+#         beds, emergency_level (0-3), children_emergency_level (0-3)
 # reason: why, best with a link
 source_id,external_id,kind,field,value,reason
 osm,w120173720,school,school_types,primary,https://grundschule-reichenau.de/

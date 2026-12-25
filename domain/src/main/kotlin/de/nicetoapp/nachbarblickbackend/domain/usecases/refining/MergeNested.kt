@@ -2,12 +2,14 @@ package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
+import de.nicetoapp.nachbarblickbackend.domain.model.details
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 
 /**
- * The same school is often there twice: its grounds and its building. If places of one kind lie inside another:
+ * The same school is often there twice: its grounds and its building. If places lie inside another one:
  * - one inside with a similar name: both become one
  * - one inside with another name: both stay
  * - several different ones inside: they stay, the shared entry around them is hidden
@@ -16,10 +18,10 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
  *
  * Same names next to each other are for [MergeNearby].
  */
-class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
+class MergeNested : RefinementStep {
     override val name = "merge_nested"
 
-    override fun refine(places: RefinablePlaces) = kinds.flatMap { refine(places.of(it), places.nested(it)) }
+    override fun refine(places: RefinablePlaces) = refine(places.all(), places.nested())
 
     private fun refine(places: List<RefinableAmenity>, nested: List<Pair<Int, Int>>): List<Refinement> {
         val original = places.associateBy { it.id }
@@ -54,19 +56,14 @@ class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
         val places = all.map { it.place }
         val buildings = parts.map { it.place }
         val best = places.firstOrNull { it.address != null && it.name != null } ?: places.first()
-        return Merged(
-            best.copy(
-                // Rather "Grundschule Ötigheim" than only "Grundschule"
-                name = (listOf(best) + places).firstOrNull { (nameWords(it.name) - COMMON_WORDS).isNotEmpty() }?.name
-                    ?: best.name ?: places.firstNotNullOfOrNull { it.name },
-                // Sometimes only the "Hauptgebäude" has them
-                address = best.address ?: (places + buildings).firstNotNullOfOrNull { it.address },
-                website = best.website ?: (places + buildings).firstNotNullOfOrNull { it.website },
-                schoolTypes = places.flatMap { it.schoolTypes }.toSet(),
-                isPrivate = places.firstNotNullOfOrNull { it.isPrivate },
-            ),
-            (all + parts).flatMap { it.members }.toSet(),
-        )
+        // Rather "Grundschule Ötigheim" than only "Grundschule"
+        val name = (listOf(best) + places).firstOrNull { (nameWords(it.name) - COMMON_WORDS).isNotEmpty() }?.name
+            ?: best.name ?: places.firstNotNullOfOrNull { it.name }
+        val place = best.with(RefinedField.NAME, name)
+            // Sometimes only the "Hauptgebäude" has them
+            .filledFrom(places + buildings, listOf(RefinedField.ADDRESS, RefinedField.WEBSITE))
+            .filledFrom(places, best.kind.details)
+        return Merged(place, (all + parts).flatMap { it.members }.toSet())
     }
 
     /** "Klösterleschule" and "Klösterleschule Grundschule Stadtmitte", but not a Realschule and a Gymnasium */
@@ -74,12 +71,15 @@ class MergeNested(private val kinds: List<AmenityKind>) : RefinementStep {
         val a = nameWords(one.name) - nameWords(one.municipality)
         val b = nameWords(other.name) - nameWords(other.municipality)
         if (a.isEmpty() || b.isEmpty() || a == b) return true
-        if (one.schoolTypes.isNotEmpty() && other.schoolTypes.isNotEmpty() && one.schoolTypes.none { it in other.schoolTypes }) return false
+        if (contradict(one, other)) return false
         return a.containsAll(b) || b.containsAll(a) || (a intersect b).any { it !in COMMON_WORDS }
     }
 
-    private fun RefinableAmenity.isPartOf(outer: RefinableAmenity) = name != null && !INSTITUTION.containsMatchIn(name) &&
-        (BUILDING.containsMatchIn(name) || (kind == AmenityKind.SCHOOL && INSTITUTION.containsMatchIn(outer.name.orEmpty())))
+    private fun RefinableAmenity.isPartOf(outer: RefinableAmenity): Boolean {
+        val name = name ?: return false
+        return !INSTITUTION.containsMatchIn(name) &&
+            (BUILDING.containsMatchIn(name) || (kind == AmenityKind.SCHOOL && INSTITUTION.containsMatchIn(outer.name.orEmpty())))
+    }
 
     private fun nameWords(name: String?) = name.orEmpty().lowercase().split(NO_LETTER).filter { it.length > 1 }.toSet()
 

@@ -8,6 +8,10 @@ import de.nicetoapp.nachbarblickbackend.domain.model.QualityValue
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.Agreement
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.PlaceCount
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.StepCheck
+import de.nicetoapp.nachbarblickbackend.domain.usecases.refining.TableResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -50,6 +54,29 @@ class NachbarblickBackendApplicationTests {
         for (wrong in listOf(listOf("8136065"), listOf("Aalen"), listOf("schools.typo"), listOf("schools.name", "bakery"), listOf("--area", "08136"))) {
             assertThrows<IllegalArgumentException> { parseRefineTarget(wrong) }
         }
+    }
+
+    @Test
+    fun `sums up what refining did`() {
+        fun count(total: Int, types: Int, private: Int) = PlaceCount(total, mapOf(RefinedField.SCHOOL_TYPES to types, RefinedField.IS_PRIVATE to private))
+        fun step(name: String, column: RefinedField?, before: PlaceCount, after: PlaceCount, new: Int, right: Agreement?) = StepCheck(
+            AmenityKind.SCHOOL, name, column, true, mapOf(RefinedField.HIDDEN to 1), before, after,
+            if (new > 0) mapOf(RefinedField.SCHOOL_TYPES to new) else emptyMap(), emptyMap(), if (right == null) emptyMap() else mapOf(RefinedField.SCHOOL_TYPES to right), emptyList(),
+        )
+        val (start, filtered, filled) = listOf(count(100, 10, 5), count(80, 10, 5), count(80, 40, 5))
+        val table = TableResult(
+            AmenityKind.SCHOOL, start,
+            listOf(
+                step("no_real_school", null, start, filtered, 0, null),
+                step("school_types_from_name", RefinedField.SCHOOL_TYPES, filtered, filled, 30, Agreement(19, emptyList(), listOf("a"))),
+            ),
+        )
+        assertEquals(
+            listOf("school 100 -> 80 no_real_school -20", "school_types 10.0 % -> 50.0 % from_name +30 (95.0 % right)"),
+            summary(table).map { it.trim().replace(Regex(" +"), " ") },
+        )
+        assertEquals(emptyList<String>(), summary(TableResult(AmenityKind.SCHOOL, start, emptyList())))
+        assertEquals(listOf("No warnings"), advice(listOf(table), all = true))
     }
 
     @Test

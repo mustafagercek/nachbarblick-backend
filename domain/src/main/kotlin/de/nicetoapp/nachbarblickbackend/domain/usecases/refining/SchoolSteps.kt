@@ -1,6 +1,5 @@
 package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 
-import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
 import de.nicetoapp.nachbarblickbackend.domain.model.schoolTypesIn
@@ -12,7 +11,7 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 class HideNoRealSchools : RefinementStep {
     override val name = "no_real_school"
 
-    override fun refine(places: RefinablePlaces) = places.of(AmenityKind.SCHOOL).mapNotNull {
+    override fun refine(places: RefinablePlaces) = places.all().mapNotNull {
         val name = it.name
         when {
             name.isNullOrBlank() -> Refinement.hidden(it.id, "no name")
@@ -40,7 +39,7 @@ class HideNoRealSchools : RefinementStep {
 class HideSchoolBuildings : RefinementStep {
     override val name = "school_buildings"
 
-    override fun refine(places: RefinablePlaces) = places.of(AmenityKind.SCHOOL)
+    override fun refine(places: RefinablePlaces) = places.all()
         .filter { BUILDING.containsMatchIn(it.name.orEmpty()) }.map { Refinement.hidden(it.id, "only a building or yard of a school") }
 
     private companion object {

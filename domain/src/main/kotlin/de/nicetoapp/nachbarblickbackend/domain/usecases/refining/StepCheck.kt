@@ -3,56 +3,59 @@ package de.nicetoapp.nachbarblickbackend.domain.usecases.refining
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinableAmenity
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
-import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.*
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.DUPLICATE_OF
+import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField.HIDDEN
 import de.nicetoapp.nachbarblickbackend.domain.model.Refinement
+import de.nicetoapp.nachbarblickbackend.domain.model.columns
+import de.nicetoapp.nachbarblickbackend.domain.model.details
+import de.nicetoapp.nachbarblickbackend.domain.model.itemsOf
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinablePlaces
+import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementRun
 import de.nicetoapp.nachbarblickbackend.domain.ports.RefinementStep
 
-/** How many visible places there are, and how many of them have a field */
+/** How many visible places there are, and how many of them have a value in each column */
 data class PlaceCount(val total: Int, val filled: Map<RefinedField, Int>) {
     fun percent(field: RefinedField): Double? = filled[field]?.takeIf { total > 0 }?.let { it * 100.0 / total }
 }
 
-/**
- * What a step did to the places of one kind.
- * [new]: values nobody knew before. [lost]: places that had a value and now have none, also not where they were merged into
- */
-data class KindChange(val before: PlaceCount, val after: PlaceCount, val new: Map<RefinedField, Int>, val lost: Map<RefinedField, List<String>>) {
-    /** In percentage points, 0 if there is nothing to compare */
-    fun points(field: RefinedField): Double = (after.percent(field) ?: return 0.0) - (before.percent(field) ?: return 0.0)
-}
-
-/** What a step says about schools where the source knows the answer. [partly]: some types are right, others missing or too many */
+/** What a step says about places where the source knows the answer. [partly]: some words of a list are right, others missing or too many */
 data class Agreement(val agree: Int, val partly: List<String>, val contradict: List<String>) {
     val total get() = agree + partly.size + contradict.size
     val percent get() = agree * 100.0 / total
 }
 
+/** What refining did to one kind of place */
+data class TableResult(val kind: AmenityKind, val before: PlaceCount, val steps: List<StepCheck>) {
+    val after get() = steps.lastOrNull()?.after ?: before
+    val isChanged get() = steps.any { it.findings.isNotEmpty() }
+}
+
 /**
- * [kinds]: only those the step changed. [schools]: all of them after the step.
- * [suspicious]: schools the step hides although the source knows their type
+ * What one step did to the places of one kind. [column]: only if the step fills a single one.
+ * [new]: values nobody knew before. [lost]: places that had a value and now have none, also not where they were merged into.
+ * [suspicious]: places the step hides although the source knows the most important detail, e.g. the type of a school
  */
 data class StepCheck(
-    val step: String, val guesses: Boolean, val findings: Map<RefinedField, Int>, val kinds: Map<AmenityKind, KindChange>, val schools: PlaceCount,
+    val kind: AmenityKind, val step: String, val column: RefinedField?, val guesses: Boolean, val findings: Map<RefinedField, Int>,
+    val before: PlaceCount, val after: PlaceCount, val new: Map<RefinedField, Int>, val lost: Map<RefinedField, List<String>>,
     val agreement: Map<RefinedField, Agreement>, val suspicious: List<String>,
 ) {
+    /** In percentage points, 0 if there is nothing to compare */
+    fun points(field: RefinedField): Double = (after.percent(field) ?: return 0.0) - (before.percent(field) ?: return 0.0)
+
     /** What made the data worse, or is wrong too often. Empty = fine */
     val warnings: List<String> = buildList {
-        for ((kind, change) in kinds) for (field in change.before.filled.keys) {
-            val lost = change.lost[field].orEmpty()
-            val points = change.points(field)
+        for (field in kind.columns) {
+            val lost = lost[field].orEmpty()
             if (lost.isNotEmpty()) add("worse: ${lost.size} ${kind.text} lost their ${field.text}, e.g. ${lost.take(3).joinToString()}")
-            else if (points <= -MAX_DROP && change.after.total >= ENOUGH) {
-                add("worse: ${field.text} of ${kind.text} fell by ${"%.1f".format(java.util.Locale.ROOT, -points)} points")
+            else if (points(field) <= -MAX_DROP && after.total >= ENOUGH) {
+                add("worse: ${field.text} of ${kind.text} fell by ${"%.1f".format(java.util.Locale.ROOT, -points(field))} points")
             }
         }
         for ((field, result) in agreement) if (result.total >= ENOUGH && result.percent < MIN_AGREEMENT) {
             add("fine-tune: ${field.text} is right in only ${result.agree} of ${result.total} cases the source knows, should be $MIN_AGREEMENT %")
         }
     }
-
-    /** Then the step can go, if that stays so. Only says something after a run for all areas */
-    val isUseless get() = guesses && findings.isEmpty()
 
     companion object {
         /** Merging and hiding shift the shares a little */
@@ -63,99 +66,84 @@ data class StepCheck(
     }
 }
 
+/** Steps that found nothing for any kind and could go. Only says something after a run for all places */
+fun uselessSteps(tables: List<TableResult>): List<String> =
+    tables.flatMap { it.steps }.filter { it.guesses }.groupBy { it.step }.filterValues { steps -> steps.all { it.findings.isEmpty() } }.keys.toList()
+
 private val Enum<*>.text get() = name.lowercase()
 
 /** Runs [steps] one after the other, each on the result of those before it, and measures the places after each one */
 internal fun refineAndCheck(
-    steps: List<RefinementStep>, places: RefinablePlaces, save: (RefinementStep, Int, List<Refinement>) -> Unit,
-    started: (String) -> Unit, done: (StepCheck) -> Unit,
-): List<StepCheck> {
+    steps: List<RefinementStep>, kind: AmenityKind, run: RefinementRun, started: (String) -> Unit = {}, done: (StepCheck) -> Unit = {},
+): TableResult {
+    val places = run.places(kind)
     // Nothing is refined yet, so this is what the source says
-    val current = AmenityKind.entries.associateWithTo(LinkedHashMap()) { places.of(it) }
-    val kindOf = current.values.flatten().associate { it.id to it.kind }
-    val source = current.getValue(AmenityKind.SCHOOL).associateBy { it.id }
-    return steps.mapIndexed { order, step ->
+    var current = places.all()
+    val source = current.associateBy { it.id }
+    val before = count(kind, current)
+    return TableResult(kind, before, steps.mapIndexed { order, step ->
         started(step.name)
-        val agreement = if (step.guesses) compare(step.refine(WithoutAnswers(places, source)), source) else emptyMap()
+        val agreement = if (step.guesses && kind.details.isNotEmpty()) compare(step.refine(WithoutAnswers(places, source)), source, kind.details) else emptyMap()
         val findings = step.refine(places)
-        save(step, order, findings)
-        // A correction can show a hidden place again, its kind is unknown here
-        val touched = if (findings.any { it.amenityId !in kindOf }) AmenityKind.entries else findings.map { kindOf.getValue(it.amenityId) }.distinct().sorted()
-        val kinds = touched.associateWith { kind ->
-            val after = places.of(kind)
-            change(kind, current.getValue(kind), after, findings).also { current[kind] = after }
+        val old = current
+        if (findings.isNotEmpty()) {
+            run.save(step, order, findings)
+            current = places.all()
         }
         val suspicious = findings.filter { it.field == HIDDEN && it.value == "true" }.mapNotNull { finding ->
-            source[finding.amenityId]?.takeIf { it.schoolTypes.isNotEmpty() }?.let { "${it.name ?: "without a name"} ${it.typesAsText()}: ${finding.reason}" }
+            val place = source[finding.amenityId] ?: return@mapNotNull null
+            kind.details.firstOrNull()?.let { place[it] }?.let { "${place.name ?: "without a name"} $it: ${finding.reason}" }
         }
-        val schools = count(AmenityKind.SCHOOL, current.getValue(AmenityKind.SCHOOL))
-        StepCheck(step.name, step.guesses, findings.groupingBy { it.field }.eachCount(), kinds, schools, agreement, suspicious).also(done)
-    }
+        val (new, lost) = change(kind, old, current, findings)
+        StepCheck(
+            kind, step.name, (step as? FillColumn)?.field, step.guesses, findings.groupingBy { it.field }.eachCount(),
+            count(kind, old), count(kind, current), new, lost, agreement, suspicious,
+        ).also(done)
+    })
 }
 
-private fun fields(kind: AmenityKind) = listOfNotNull(
-    NAME.takeIf { !kind.personalNames }, ADDRESS, WEBSITE.takeIf { !kind.personalNames },
-    SCHOOL_TYPES.takeIf { kind == AmenityKind.SCHOOL }, IS_PRIVATE.takeIf { kind == AmenityKind.SCHOOL },
-)
+private fun count(kind: AmenityKind, places: List<RefinableAmenity>) = PlaceCount(places.size, kind.columns.associateWith { field -> places.count { it[field] != null } })
 
-internal fun RefinableAmenity.knows(field: RefinedField) = when (field) {
-    NAME -> name != null
-    ADDRESS -> address != null
-    WEBSITE -> website != null
-    SCHOOL_TYPES -> schoolTypes.isNotEmpty()
-    IS_PRIVATE -> isPrivate != null
-    HIDDEN, DUPLICATE_OF -> false
-}
-
-private fun count(kind: AmenityKind, places: List<RefinableAmenity>) = PlaceCount(places.size, fields(kind).associateWith { field -> places.count { it.knows(field) } })
-
-private fun change(kind: AmenityKind, before: List<RefinableAmenity>, after: List<RefinableAmenity>, findings: List<Refinement>): KindChange {
+private fun change(
+    kind: AmenityKind, before: List<RefinableAmenity>, after: List<RefinableAmenity>, findings: List<Refinement>,
+): Pair<Map<RefinedField, Int>, Map<RefinedField, List<String>>> {
     val now = after.associateBy { it.id }
     val mergedInto = findings.filter { it.field == DUPLICATE_OF && it.value != null }.associate { it.amenityId to it.value!!.toInt() }
     // Where each place went. Hidden ones went nowhere, that is no loss
     val destination = before.mapNotNull { old -> (now[old.id] ?: now[mergedInto[old.id]])?.let { old to it } }
     val new = mutableMapOf<RefinedField, Int>()
     val lost = mutableMapOf<RefinedField, List<String>>()
-    for (field in fields(kind)) {
-        val known = destination.filter { (old, _) -> old.knows(field) }
-        known.filter { (_, place) -> !place.knows(field) }.map { (old, _) -> old.name ?: "number ${old.id}" }.takeIf { it.isNotEmpty() }?.let { lost[field] = it }
+    for (field in kind.columns) {
+        val known = destination.filter { (old, _) -> old[field] != null }
+        known.filter { (_, place) -> place[field] == null }.map { (old, _) -> old.name ?: "number ${old.id}" }.takeIf { it.isNotEmpty() }?.let { lost[field] = it }
         val knownBefore = known.map { (_, place) -> place.id }.toSet()
-        after.count { it.knows(field) && it.id !in knownBefore }.takeIf { it > 0 }?.let { new[field] = it }
+        after.count { it[field] != null && it.id !in knownBefore }.takeIf { it > 0 }?.let { new[field] = it }
     }
-    return KindChange(count(kind, before), count(kind, after), new, lost)
+    return new to lost
 }
 
-private fun compare(findings: List<Refinement>, source: Map<Int, RefinableAmenity>): Map<RefinedField, Agreement> =
-    listOf(SCHOOL_TYPES, IS_PRIVATE).associateWith { field ->
+private fun compare(findings: List<Refinement>, source: Map<Int, RefinableAmenity>, fields: List<RefinedField>): Map<RefinedField, Agreement> =
+    fields.associateWith { field ->
         var agree = 0
         val partly = mutableListOf<String>()
         val contradict = mutableListOf<String>()
         for (finding in findings.filter { it.field == field }) {
-            val school = source[finding.amenityId] ?: continue
-            val known = (if (field == SCHOOL_TYPES) school.typesAsText().takeIf { it != "{}" } else school.isPrivate?.toString()) ?: continue
-            val example = "${school.name}: step ${finding.value}, source $known"
+            val place = source[finding.amenityId] ?: continue
+            val known = place[field] ?: continue
+            val example = "${place.name}: step ${finding.value}, source $known"
             when {
                 finding.value == known -> agree++
-                (values(finding.value) intersect values(known)).isNotEmpty() -> partly += example
+                (itemsOf(finding.value) intersect itemsOf(known)).isNotEmpty() -> partly += example
                 else -> contradict += example
             }
         }
         Agreement(agree, partly, contradict)
     }.filterValues { it.total > 0 }
 
-private fun RefinableAmenity.typesAsText() = Refinement.schoolTypes(id, schoolTypes, "").value!!
-
-private fun values(text: String?) = text.orEmpty().trim('{', '}').split(',').toSet()
-
-/** Hides what the source says about type and private or public. The rest is as the earlier steps left it. Only schools, that saves time */
+/** Hides the details the source states. The rest is as the earlier steps left it */
 private class WithoutAnswers(private val places: RefinablePlaces, private val source: Map<Int, RefinableAmenity>) : RefinablePlaces by places {
-    override fun nested(kind: AmenityKind) = if (kind == AmenityKind.SCHOOL) places.nested(kind) else emptyList()
-    override fun near(kind: AmenityKind, metres: Int) = if (kind == AmenityKind.SCHOOL) places.near(kind, metres) else emptyList()
-    override fun of(kind: AmenityKind) = if (kind != AmenityKind.SCHOOL) emptyList() else places.of(kind).map { place ->
+    override fun all() = places.all().map { place ->
         val known = source[place.id] ?: return@map place
-        place.copy(
-            schoolTypes = if (known.schoolTypes.isEmpty()) place.schoolTypes else emptySet(),
-            isPrivate = if (known.isPrivate == null) place.isPrivate else null,
-        )
+        kind.details.filter { known[it] != null }.fold(place) { result, field -> result.with(field, null) }
     }
 }
