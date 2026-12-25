@@ -29,11 +29,6 @@ interface Importer {
     fun run(fresh: Boolean = false): ImportResult
 }
 
-/** Where areas come from. Not a download, they are made from the schema raw. The same for population and power plants */
-fun interface AreaSource {
-    fun fetch(): Areas
-}
-
 interface AreaStore {
     fun countMunicipalities(): Int
 
@@ -41,6 +36,7 @@ interface AreaStore {
     fun save(areas: Areas, source: Source, initialStatus: (DistrictKey) -> DistrictStatus): ImportResult
 }
 
+/** Not a download, the numbers are made from the schema raw. The same for power plants */
 fun interface PopulationSource {
     fun fetch(): List<PopulationYear>
 }

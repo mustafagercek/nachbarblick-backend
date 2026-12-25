@@ -60,7 +60,7 @@ class JdbcAreaStore(private val jdbc: JdbcTemplate, private val transaction: Tra
         )
     }
 
-    private fun AreaShapes.values() = listOf(labelPoint, boundary, simplified).flatMap { it.values() }
+    private fun AreaShapes.values() = listOf(labelPoint, boundary, simplified).flatMap { requireNotNull(it) { "A step of the pipeline is missing" }.values() }
 
     private fun Shape.values() = listOf(wkb, srid)
 

@@ -9,6 +9,7 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.RawStore
 /** Downloads one source into its own table in the schema raw. The same for all sources */
 class DownloadRaw(override val name: String, private val rawSource: RawSource, private val store: RawStore) : Importer {
     override val source = rawSource.source
+    val table = rawSource.table
 
     override fun run(fresh: Boolean): ImportResult {
         val extract = rawSource.fetch()

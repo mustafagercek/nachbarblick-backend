@@ -6,7 +6,8 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
 import de.nicetoapp.nachbarblickbackend.domain.model.StateKey
 import de.nicetoapp.nachbarblickbackend.domain.ports.*
 import de.nicetoapp.nachbarblickbackend.domain.ports.RawStore
-import de.nicetoapp.nachbarblickbackend.domain.usecases.areas.BuildAreas
+import de.nicetoapp.nachbarblickbackend.domain.usecases.areas.EnoughMunicipalities
+import de.nicetoapp.nachbarblickbackend.domain.usecases.areas.initialStatus
 import de.nicetoapp.nachbarblickbackend.domain.usecases.population.BuildPopulation
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -80,17 +81,16 @@ class ImportsTest {
             ImportResult(0, 0, 0).also { statuses = areas.districts.map { initialStatus(it.key) } }
     }
 
-    private fun importAreas(fetched: Int, store: AreaStore) = BuildAreas(
-        source,
-        object : AreaSource {
-            override fun fetch() = Areas(
-                LocalDate.of(2025, 12, 31),
-                listOf("08136", "08111").map { DistrictData(DistrictKey(it), it, "BW", DistrictType.RURAL, null, shapes) },
-                List(fetched) { MunicipalityData(MunicipalityKey("08136%03d".format(it)), "M", MunicipalityType.TOWN, null, shapes, shape) },
-            )
-        },
-        store,
+    private fun areas(municipalities: Int) = Areas(
+        LocalDate.of(2025, 12, 31),
+        listOf("08136", "08111").map { DistrictData(DistrictKey(it), it, "BW", DistrictType.RURAL, null, shapes) },
+        List(municipalities) { MunicipalityData(MunicipalityKey("08136%03d".format(it)), "M", MunicipalityType.TOWN, null, shapes, shape) },
     )
+
+    private fun importAreas(fetched: Int, store: AreaStore) = TablePipeline.from("raw.a", AREAS, source, FakeRaw(emptyMap()))
+        .interpret { areas(fetched) }
+        .check(EnoughMunicipalities(store))
+        .saveTo("districts") { store.save(it, source, ::initialStatus) }
 
     @Test
     fun `areas stop below 90 percent and activate only the pilot district`() {
@@ -102,6 +102,26 @@ class ImportsTest {
         importAreas(90, enough).run()
         assertEquals(listOf(DistrictStatus.ACTIVE, DistrictStatus.NONE), enough.statuses)
         assertThrows<SuspiciousImport> { importAreas(0, FakeAreaStore(known = 0)).run() }
+    }
+
+    @Test
+    fun `a pipeline refines in order, checks the result and only then saves`() {
+        fun step(text: String) = object : PipelineStep<String> {
+            override val name = "add_$text"
+            override fun refine(data: String) = data + text
+        }
+        val events = mutableListOf<String>()
+        fun pipeline(tooLong: Int) = TablePipeline.from("raw.x", "x", source, FakeRaw(emptyMap())) { events += it.substringBefore(":") }
+            .interpret { "a" }
+            .refine(step("b"), step("c"))
+            .check({ if (it.length >= tooLong) throw SuspiciousImport(it) })
+            .saveTo("one", "two") { ImportResult(it.length, 0, 0).also { _ -> events += "saved $it" } }
+        assertEquals("raw.x" to listOf("one", "two"), pipeline(4).from to pipeline(4).to)
+        assertEquals(3, pipeline(4).run().new)
+        assertEquals(listOf("raw.x -> interpret -> add_b -> add_c -> one, two", "interpret", "add_b", "add_c", "saved abc"), events)
+        events.clear()
+        assertThrows<SuspiciousImport> { pipeline(3).run() }
+        assertEquals("add_c", events.last())
     }
 
     private class FakePopulationStore(val keys: Set<MunicipalityKey>) : PopulationStore {

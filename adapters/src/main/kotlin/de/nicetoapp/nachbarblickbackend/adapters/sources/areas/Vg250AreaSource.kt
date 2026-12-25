@@ -2,9 +2,7 @@ package de.nicetoapp.nachbarblickbackend.adapters.sources.areas
 
 import de.nicetoapp.nachbarblickbackend.adapters.sources.VG250_EW
 import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
-import de.nicetoapp.nachbarblickbackend.domain.model.Areas
 import de.nicetoapp.nachbarblickbackend.domain.model.RawExtract
-import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
 import de.nicetoapp.nachbarblickbackend.domain.ports.RawSource
 import java.io.IOException
 import java.nio.file.Files
@@ -38,8 +36,6 @@ class Vg250AreaSource(
             folder.deleteRecursively()
         }
     }
-
-    fun interpret(records: List<RawRecord>): Areas = Vg250Areas.interpret(records)
 
     private fun <T> ZipFile.read(fileName: String, use: (java.io.InputStream) -> T): T {
         val entry = entries().asSequence().singleOrNull { it.name.substringAfterLast('/') == fileName }

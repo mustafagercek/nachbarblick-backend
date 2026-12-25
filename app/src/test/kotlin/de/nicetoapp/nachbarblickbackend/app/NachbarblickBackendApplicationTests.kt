@@ -1,5 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.app
 
+import de.nicetoapp.nachbarblickbackend.app.pipelines.Pipeline
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.QualityChange
@@ -10,6 +11,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Stage
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildTables
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.TablePipeline
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.LineOverview
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.StationOverview
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.Agreement
@@ -42,6 +44,9 @@ class NachbarblickBackendApplicationTests {
     @Autowired
     lateinit var buildTables: BuildTables
 
+    @Autowired
+    lateinit var pipelines: List<Pipeline>
+
     @Test
     fun `starts, creates all tables and knows the importers`() {
         val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
@@ -50,6 +55,14 @@ class NachbarblickBackendApplicationTests {
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
         assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
         assertEquals(BUILT_TABLES, buildTables.names)
+    }
+
+    @Test
+    fun `pipelines name real tables, and what they need is downloaded`() {
+        val real = jdbc.sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").query(String::class.java).set()
+        val steps = pipelines.flatMap { it.tables }
+        assertEquals(emptySet<String>(), steps.map { it.table }.toSet() - pipelines.flatMap { it.downloads }.map { it.table }.toSet())
+        assertEquals(emptySet<String>(), steps.map { it.importer }.filterIsInstance<TablePipeline<*>>().flatMap { it.to }.toSet() - real)
     }
 
     @Test

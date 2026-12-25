@@ -38,7 +38,7 @@ Start in `app/…/app/pipelines/`: one file for each data set shows its whole wa
 
 | Folder | Fills | `domain/usecases/` | `adapters/sources/` and `adapters/database/` |
 |---|---|---|---|
-| `areas/` | `districts`, `municipalities` | `BuildAreas` | `Vg250AreaSource` → `JdbcAreaStore` |
+| `areas/` | `districts`, `municipalities` | `EnoughMunicipalities` | `Vg250AreaSource` → `Vg250Areas` → steps in `adapters/refining/areas/` → `JdbcAreaStore` |
 | `population/` | `population` | `BuildPopulation` | `Vg250PopulationSource` → `JdbcPopulationStore` |
 | `energy/` | `energy_projects`, `wind_turbines`, `solar_parks`, `battery_storages` | `BuildEnergyProjects` | `MastrRegister` → `JdbcEnergyProjectStore` |
 | `places/` | `amenities`, `schools`, `doctors`, `hospitals`, `charging_stations` | `AssemblyLine`, `RefineAmenities` | `Osm…`, `ChargingStationSource`, `HospitalSource` → `JdbcIntake`, `JdbcRefinementStore` |

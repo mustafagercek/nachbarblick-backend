@@ -7,6 +7,7 @@ import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildStep
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildTables
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.jdbc.core.JdbcTemplate
@@ -35,3 +36,6 @@ class PipelineConfiguration {
     fun buildTables(pipelines: List<Pipeline>, raw: JdbcRawStore, jdbc: JdbcClient) =
         BuildTables(pipelines.flatMap { it.tables }, raw, JdbcSourceStore(jdbc), JdbcImportRunLog(jdbc, "build"))
 }
+
+/** Shows a step of a pipeline below the name of its data set */
+internal fun logStep(text: String) = LoggerFactory.getLogger("import").info("  {}", text)

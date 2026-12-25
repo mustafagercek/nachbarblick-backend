@@ -4,7 +4,9 @@ import de.nicetoapp.nachbarblickbackend.domain.model.ImportResult
 import de.nicetoapp.nachbarblickbackend.domain.ports.ImportRunLog
 import de.nicetoapp.nachbarblickbackend.domain.ports.Importer
 import de.nicetoapp.nachbarblickbackend.domain.ports.SourceStore
-import de.nicetoapp.nachbarblickbackend.domain.usecases.areas.BuildAreas
+
+/** Name of the data set that all others refer to */
+const val AREAS = "areas"
 
 sealed interface ImportOutcome {
     val importer: String
@@ -26,7 +28,7 @@ class RunImports(
     private val log: ImportRunLog,
 ) {
     // All other data refers to areas
-    private val importers = importers.sortedByDescending { it.name == BuildAreas.NAME }
+    private val importers = importers.sortedByDescending { it.name == AREAS }
 
     /** [only]: names of the importers to run, empty = all. [fresh]: delete their data first, needs [only] */
     fun run(only: Set<String> = emptySet(), fresh: Boolean = false, listener: ImportListener = object : ImportListener {}): List<ImportOutcome> {

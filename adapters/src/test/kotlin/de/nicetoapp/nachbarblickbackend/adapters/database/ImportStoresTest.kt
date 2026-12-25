@@ -76,7 +76,7 @@ class ImportStoresTest {
     private fun areas(vararg names: String, district: String = "Ostalbkreis", type: MunicipalityType = MunicipalityType.TOWN) = Areas(
         date,
         listOf(DistrictData(DistrictKey("08136"), district, "Baden-Württemberg", DistrictType.RURAL, "1511.39".toBigDecimal(), shapes(580_000))),
-        names.mapIndexed { i, name -> MunicipalityData(MunicipalityKey("0813600$i"), name, type, "5.123".toBigDecimal(), shapes(580_000 + i * 1000), shapes(580_000 + i * 1000).labelPoint) },
+        names.mapIndexed { i, name -> MunicipalityData(MunicipalityKey("0813600$i"), name, type, "5.123".toBigDecimal(), shapes(580_000 + i * 1000), shapes(580_000 + i * 1000).labelPoint!!) },
     )
 
     private fun save(areas: Areas) = areaStore.save(areas, source) { DistrictStatus.ACTIVE }.let { Triple(it.new, it.changed, it.missing) }
@@ -98,7 +98,7 @@ class ImportStoresTest {
     fun `an error leaves the old data as it was`() {
         save(areas("A"))
         val broken = areas("Changed").let {
-            Areas(it.dataDate, it.districts, it.municipalities + MunicipalityData(MunicipalityKey("09999001"), "No district", MunicipalityType.TOWN, null, shapes(1000), shapes(1000).labelPoint))
+            Areas(it.dataDate, it.districts, it.municipalities + MunicipalityData(MunicipalityKey("09999001"), "No district", MunicipalityType.TOWN, null, shapes(1000), shapes(1000).labelPoint!!))
         }
         assertThrows<DataAccessException> { save(broken) }
         assertEquals("A", jdbc.queryForObject("SELECT name FROM municipalities", String::class.java))

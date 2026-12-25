@@ -1,5 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.adapters.sources.areas
 
+import de.nicetoapp.nachbarblickbackend.adapters.refining.areas.SetLabelPoints
+import de.nicetoapp.nachbarblickbackend.adapters.refining.areas.SimplifyBoundaries
 import de.nicetoapp.nachbarblickbackend.domain.model.DistrictType
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityType
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -58,13 +60,14 @@ class Vg250GeoPackageTest {
 
     @Test
     fun `simplifies neighbours together so that no gap appears`() {
-        val areas = Vg250Areas.interpret(Vg250GeoPackage(geoPackage()).read(LocalDate.of(2025, 12, 31)).shuffled())
+        val interpreted = Vg250Areas.interpret(Vg250GeoPackage(geoPackage()).read(LocalDate.of(2025, 12, 31)).shuffled())
+        val areas = SetLabelPoints.refine(SimplifyBoundaries.refine(interpreted))
         assertEquals(listOf("Links", "Rechts"), areas.municipalities.map { it.name })
         assertNull(areas.municipalities[1].areaKm2)
         assertEquals(listOf(MunicipalityType.TOWN, MunicipalityType.MUNICIPALITY), areas.municipalities.map { it.type })
         assertEquals(listOf(100.0, 1900.0), areas.municipalities.map { WKBReader().read(it.centerPoint.wkb).coordinate.x })
 
-        val (a, b) = areas.municipalities.map { WKBReader().read(it.shapes.simplified.wkb) }
+        val (a, b) = areas.municipalities.map { WKBReader().read(it.shapes.simplified!!.wkb) }
         assertTrue(a.numPoints < WKTReader().read(left).numPoints)
         assertEquals(0.0, a.intersection(b).area)
         assertEquals(1000.0, a.intersection(b).length, 1e-6)
@@ -72,6 +75,7 @@ class Vg250GeoPackageTest {
         val district = areas.districts.single()
         assertEquals(DistrictType.RURAL, district.type)
         assertEquals("Baden-Württemberg", district.state)
-        assertTrue(WKBReader().read(district.shapes.simplified.wkb).equalsTopo(a.union(b)))
+        assertTrue(WKBReader().read(district.shapes.simplified!!.wkb).equalsTopo(a.union(b)))
+        assertTrue((areas.districts.map { it.shapes } + areas.municipalities.map { it.shapes }).all { WKBReader().read(it.boundary.wkb).contains(WKBReader().read(it.labelPoint!!.wkb)) })
     }
 }

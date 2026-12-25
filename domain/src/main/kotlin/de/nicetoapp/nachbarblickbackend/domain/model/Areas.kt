@@ -18,16 +18,16 @@ enum class DistrictStatus { ACTIVE, PLANNED, NONE }
 /** Geometry in the binary format WKB, with the number of its coordinate system (EPSG) */
 class Shape(val wkb: ByteArray, val srid: Int)
 
-class AreaShapes(
+data class AreaShapes(
     val boundary: Shape,
-    /** Fewer points, only for display */
-    val simplified: Shape,
-    /** Always inside the area */
-    val labelPoint: Shape,
+    /** Fewer points, only for display. Empty until the pipeline has made it */
+    val simplified: Shape? = null,
+    /** Always inside the area. Empty until the pipeline has made it */
+    val labelPoint: Shape? = null,
 )
 
 /** A district as the source delivers it */
-class DistrictData(
+data class DistrictData(
     val key: DistrictKey,
     val name: String,
     val state: String,
@@ -37,7 +37,7 @@ class DistrictData(
 )
 
 /** A municipality as the source delivers it */
-class MunicipalityData(
+data class MunicipalityData(
     val key: MunicipalityKey,
     val name: String,
     val type: MunicipalityType,
@@ -47,7 +47,7 @@ class MunicipalityData(
     val centerPoint: Shape,
 )
 
-class Areas(
+data class Areas(
     val dataDate: LocalDate,
     val districts: List<DistrictData>,
     val municipalities: List<MunicipalityData>,
