@@ -64,4 +64,4 @@ class RawRecord(
     val lastEdited: LocalDate? = null,
 )
 
-class RawExtract(val dataDate: LocalDate?, val records: List<RawRecord>, val withoutPosition: Int)
+class RawExtract(val dataDate: LocalDate?, val records: List<RawRecord>, val withoutPosition: Int = 0)

@@ -18,9 +18,9 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.EnergyRegister
 import de.nicetoapp.nachbarblickbackend.domain.ports.Importer
 
 /** All wind turbines on land, grouped into wind parks by name */
-class ImportWindTurbines(
+class BuildWindTurbines(
     source: Source, register: EnergyRegister<WindDetails>, distances: AreaDistances, store: EnergyProjectStore<WindDetails>,
-) : ImportEnergyProjects<WindDetails>("wind_turbines", source, register, distances, store) {
+) : BuildEnergyProjects<WindDetails>("wind_turbines", source, register, distances, store) {
 
     override fun isLargeEnough(plant: RegisteredPlant<WindDetails>) = plant.plant.powerMw >= 0.1
 
@@ -32,9 +32,9 @@ class ImportWindTurbines(
 }
 
 /** Solar on open land, and only very large systems on roofs. Grouped by site */
-class ImportSolarParks(
+class BuildSolarParks(
     source: Source, register: EnergyRegister<SolarDetails>, distances: AreaDistances, store: EnergyProjectStore<SolarDetails>,
-) : ImportEnergyProjects<SolarDetails>("solar_parks", source, register, distances, store) {
+) : BuildEnergyProjects<SolarDetails>("solar_parks", source, register, distances, store) {
 
     override fun isLargeEnough(plant: RegisteredPlant<SolarDetails>) = plant.plant.powerMw >= when (plant.plant.details.kind) {
         SolarKind.OPEN_LAND -> 0.1
@@ -51,9 +51,9 @@ class ImportSolarParks(
 }
 
 /** Large batteries, grouped by site */
-class ImportBatteryStorages(
+class BuildBatteryStorages(
     source: Source, register: EnergyRegister<StorageDetails>, distances: AreaDistances, store: EnergyProjectStore<StorageDetails>,
-) : ImportEnergyProjects<StorageDetails>("battery_storages", source, register, distances, store) {
+) : BuildEnergyProjects<StorageDetails>("battery_storages", source, register, distances, store) {
 
     override fun isLargeEnough(plant: RegisteredPlant<StorageDetails>) = plant.plant.powerMw >= 1.0
 
@@ -62,8 +62,8 @@ class ImportBatteryStorages(
     override fun projectName(plant: RegisteredPlant<StorageDetails>) = "Batteriespeicher ${plant.municipalityName}"
 }
 
-/** What all kinds of power plants have in common: check the plants, group them into projects, save */
-abstract class ImportEnergyProjects<D>(
+/** What all kinds of power plants have in common: take the plants from the schema raw, check them, group them into projects, save */
+abstract class BuildEnergyProjects<D>(
     final override val name: String,
     final override val source: Source,
     private val register: EnergyRegister<D>,

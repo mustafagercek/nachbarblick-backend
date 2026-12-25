@@ -10,6 +10,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.time.Duration
@@ -28,19 +29,26 @@ class Downloads(readTimeout: Duration = Duration.ofMinutes(5)) {
     fun text(url: String): String =
         client.get().uri(URI(url)).retrieve().body(String::class.java) ?: throw IOException("Empty answer from $url")
 
-    fun toFile(url: String, target: Path) {
-        client.get().uri(URI(url)).exchange { _, response ->
-            if (response.statusCode.value() != 200) throw IOException("${response.statusCode} from $url")
-            val size = response.headers.contentLength
-            Files.newOutputStream(target).use { copy(response.body, it, size) }
+    fun toFile(url: String, target: Path) = toFile(url, target, from = 0)
+
+    /** [from]: how many bytes are already in [target] */
+    private fun toFile(url: String, target: Path, from: Long) {
+        client.get().uri(URI(url)).headers { if (from > 0) it.set(HttpHeaders.RANGE, "bytes=$from-") }.exchange { _, response ->
+            val status = response.statusCode.value()
+            if (status != 200 && (status != 206 || from == 0L)) throw IOException("${response.statusCode} from $url")
+            // 200 is the whole file again
+            val start = if (status == 206) from else 0
+            val size = response.headers.contentLength.let { if (it > 0) it + start else it }
+            val options = if (start > 0) arrayOf(StandardOpenOption.APPEND) else arrayOf(StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)
+            Files.newOutputStream(target, *options).use { copy(response.body, it, start, size) }
         }
     }
 
-    private fun copy(input: InputStream, output: OutputStream, size: Long) {
+    private fun copy(input: InputStream, output: OutputStream, start: Long, size: Long) {
         val buffer = ByteArray(1 shl 16)
-        var done = 0L
+        var done = start
         var nextReport = System.nanoTime() + REPORT_EVERY.toNanos()
-        importLog.info("  downloading {}", if (size > 0) "${size / MB} MB" else "")
+        if (start == 0L) importLog.info("  downloading {}", if (size > 0) "${size / MB} MB" else "")
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
@@ -53,21 +61,35 @@ class Downloads(readTimeout: Duration = Duration.ofMinutes(5)) {
         }
     }
 
-    /** Compares with the checksum in [url].md5, because large downloads sometimes arrive incomplete */
+    /**
+     * Compares with the checksum in [url].md5, because large downloads sometimes arrive incomplete. If the connection breaks,
+     * the next attempt goes on from there: some servers end slow downloads after half a minute, so starting again would never finish.
+     */
     fun verified(url: String, target: Path): Path {
+        Files.deleteIfExists(target)
         var lastError: Exception? = null
-        repeat(ATTEMPTS) {
+        var failures = 0
+        while (failures < ATTEMPTS) {
+            val before = sizeOf(target)
             try {
                 val expected = text("$url.md5").trim().substringBefore(' ').lowercase()
-                toFile(url, target)
+                toFile(url, target, from = before)
                 if (md5(target) == expected) return target
+                Files.delete(target)
             } catch (error: Exception) {
                 lastError = error
+                if (sizeOf(target) > before) {
+                    importLog.info("  connection lost, continuing after {} MB", sizeOf(target) / MB)
+                    continue
+                }
+                Files.deleteIfExists(target)
             }
-            importLog.warn("  download {} of {} failed or arrived damaged", it + 1, ATTEMPTS)
+            importLog.warn("  download {} of {} failed or arrived damaged", ++failures, ATTEMPTS)
         }
         throw IOException("$ATTEMPTS downloads failed or had the wrong checksum: $url", lastError)
     }
+
+    private fun sizeOf(file: Path) = if (Files.exists(file)) Files.size(file) else 0
 
     private fun md5(file: Path): String {
         val digest = MessageDigest.getInstance("MD5")

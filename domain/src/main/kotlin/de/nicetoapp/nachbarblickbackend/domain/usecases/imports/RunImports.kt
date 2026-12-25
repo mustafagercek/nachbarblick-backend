@@ -25,18 +25,14 @@ class RunImports(
     private val log: ImportRunLog,
 ) {
     // All other data refers to areas
-    private val importers = importers.sortedByDescending { it.name == ImportAreas.NAME }
+    private val importers = importers.sortedByDescending { it.name == BuildAreas.NAME }
 
     /** [only]: names of the importers to run, empty = all. [fresh]: delete their data first, needs [only] */
     fun run(only: Set<String> = emptySet(), fresh: Boolean = false, listener: ImportListener = object : ImportListener {}): List<ImportOutcome> {
         val unknown = only - importers.map { it.name }.toSet()
         require(unknown.isEmpty()) { "Unknown: ${unknown.joinToString()}. There are: ${importers.joinToString { it.name }}" }
         val chosen = importers.filter { only.isEmpty() || it.name in only }
-        if (fresh) {
-            require(only.isNotEmpty()) { "Name the importers that should start fresh" }
-            val blocked = chosen.filterNot { it.canStartFresh }
-            require(blocked.isEmpty()) { "Other data refers to ${blocked.joinToString { it.name }}, use scripts/reset-db.sh" }
-        }
+        require(!fresh || only.isNotEmpty()) { "Name the importers that should start fresh" }
         return chosen.mapIndexed { index, importer ->
             listener.started(importer.name, index + 1, chosen.size)
             runOne(importer, fresh).also { listener.finished(it, index + 1, chosen.size) }
@@ -47,7 +43,7 @@ class RunImports(
         sources.save(importer.source)
         val runId = log.start(importer.name, importer.source)
         return try {
-            val result = importer.run(fresh)
+            val result = importer.run(fresh && importer.canStartFresh)
             log.finish(runId, result)
             ImportOutcome.Ok(importer.name, result)
         } catch (error: Exception) {

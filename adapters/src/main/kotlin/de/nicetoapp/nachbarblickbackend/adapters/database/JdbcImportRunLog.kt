@@ -5,11 +5,12 @@ import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.domain.ports.ImportRunLog
 import org.springframework.jdbc.core.simple.JdbcClient
 
-class JdbcImportRunLog(private val jdbc: JdbcClient) : ImportRunLog {
+/** [stage]: download or build */
+class JdbcImportRunLog(private val jdbc: JdbcClient, private val stage: String) : ImportRunLog {
 
     override fun start(importer: String, source: Source): Int =
-        jdbc.sql("INSERT INTO import_runs (importer, source_id) VALUES (:importer, :source) RETURNING id")
-            .param("importer", importer).param("source", source.id)
+        jdbc.sql("INSERT INTO import_runs (stage, importer, source_id) VALUES (:stage, :importer, :source) RETURNING id")
+            .param("stage", stage).param("importer", importer).param("source", source.id)
             .query(Int::class.java).single()
 
     override fun finish(runId: Int, result: ImportResult) {

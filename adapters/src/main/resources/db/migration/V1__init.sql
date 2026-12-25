@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS source_coverage (
 
 CREATE TABLE IF NOT EXISTS import_runs (
     id            integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    stage         text NOT NULL CHECK (stage IN ('download','build')),  -- into the schema raw, or from there into the finished table
     importer      text NOT NULL,  -- e.g. population. One source can feed several importers
     source_id     text NOT NULL REFERENCES sources(id),
     district_key  char(5) REFERENCES districts(key),  -- empty = all of Germany
@@ -188,12 +189,75 @@ CREATE SCHEMA IF NOT EXISTS raw;
 -- One table for each download, named source_content, one row for each entry of the source. All have the same columns.
 -- Nothing is interpreted here, that is the intake in R__refined.sql. Only personal data we never want is taken out before saving.
 
+-- BKG, VG250: states (vg250_lan), districts (vg250_krs), municipalities (vg250_gem) and their centers (vg250_pk), see layer in data
+CREATE TABLE IF NOT EXISTS raw.bkg_areas (
+    external_id    text PRIMARY KEY,
+    data           jsonb NOT NULL,  -- fields and values as the source names them
+    location       geometry(Point, 4326),
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
+    last_edited    date,  -- in the source, empty if it does not say
+    first_seen     timestamptz NOT NULL DEFAULT now(),
+    last_seen      timestamptz NOT NULL DEFAULT now(),
+    missing_since  timestamptz  -- gone from the source
+);
+
+-- BKG, VG250: residents of one municipality in one year
+CREATE TABLE IF NOT EXISTS raw.bkg_population (
+    external_id    text PRIMARY KEY,
+    data           jsonb NOT NULL,  -- fields and values as the source names them
+    location       geometry(Point, 4326),
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
+    last_edited    date,  -- in the source, empty if it does not say
+    first_seen     timestamptz NOT NULL DEFAULT now(),
+    last_seen      timestamptz NOT NULL DEFAULT now(),
+    missing_since  timestamptz  -- gone from the source
+);
+
+-- Bundesnetzagentur, Marktstammdatenregister: one unit each. Without operators and names of private persons
+CREATE TABLE IF NOT EXISTS raw.mastr_wind_turbines (
+    external_id    text PRIMARY KEY,
+    data           jsonb NOT NULL,  -- fields and values as the source names them
+    location       geometry(Point, 4326),
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
+    last_edited    date,  -- in the source, empty if it does not say
+    first_seen     timestamptz NOT NULL DEFAULT now(),
+    last_seen      timestamptz NOT NULL DEFAULT now(),
+    missing_since  timestamptz  -- gone from the source
+);
+CREATE INDEX IF NOT EXISTS mastr_wind_turbines_location_idx ON raw.mastr_wind_turbines USING gist (location);
+
+-- Only large ones, there are millions
+CREATE TABLE IF NOT EXISTS raw.mastr_solar_parks (
+    external_id    text PRIMARY KEY,
+    data           jsonb NOT NULL,  -- fields and values as the source names them
+    location       geometry(Point, 4326),
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
+    last_edited    date,  -- in the source, empty if it does not say
+    first_seen     timestamptz NOT NULL DEFAULT now(),
+    last_seen      timestamptz NOT NULL DEFAULT now(),
+    missing_since  timestamptz  -- gone from the source
+);
+CREATE INDEX IF NOT EXISTS mastr_solar_parks_location_idx ON raw.mastr_solar_parks USING gist (location);
+
+-- From 1 MW, also pumped hydro and others
+CREATE TABLE IF NOT EXISTS raw.mastr_battery_storages (
+    external_id    text PRIMARY KEY,
+    data           jsonb NOT NULL,  -- fields and values as the source names them
+    location       geometry(Point, 4326),
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
+    last_edited    date,  -- in the source, empty if it does not say
+    first_seen     timestamptz NOT NULL DEFAULT now(),
+    last_seen      timestamptz NOT NULL DEFAULT now(),
+    missing_since  timestamptz  -- gone from the source
+);
+CREATE INDEX IF NOT EXISTS mastr_battery_storages_location_idx ON raw.mastr_battery_storages USING gist (location);
+
 -- OpenStreetMap: data has the tags. Only places of our kinds
 CREATE TABLE IF NOT EXISTS raw.osm_places (
     external_id    text PRIMARY KEY,
     data           jsonb NOT NULL,  -- fields and values as the source names them
     location       geometry(Point, 4326),
-    area           geometry(Geometry, 4326),  -- outline, empty if the source has none
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
     last_edited    date,  -- in the source, empty if it does not say
     first_seen     timestamptz NOT NULL DEFAULT now(),
     last_seen      timestamptz NOT NULL DEFAULT now(),
@@ -206,7 +270,7 @@ CREATE TABLE IF NOT EXISTS raw.bnetza_charging_units (
     external_id    text PRIMARY KEY,
     data           jsonb NOT NULL,  -- fields and values as the source names them
     location       geometry(Point, 4326),
-    area           geometry(Geometry, 4326),  -- outline, empty if the source has none
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
     last_edited    date,  -- in the source, empty if it does not say
     first_seen     timestamptz NOT NULL DEFAULT now(),
     last_seen      timestamptz NOT NULL DEFAULT now(),
@@ -219,7 +283,7 @@ CREATE TABLE IF NOT EXISTS raw.klinikatlas_hospitals (
     external_id    text PRIMARY KEY,
     data           jsonb NOT NULL,  -- fields and values as the source names them
     location       geometry(Point, 4326),
-    area           geometry(Geometry, 4326),  -- outline, empty if the source has none
+    area           geometry,  -- outline in the coordinates of the source, empty if it has none
     last_edited    date,  -- in the source, empty if it does not say
     first_seen     timestamptz NOT NULL DEFAULT now(),
     last_seen      timestamptz NOT NULL DEFAULT now(),

@@ -2,7 +2,9 @@ package de.nicetoapp.nachbarblickbackend.adapters.sources
 
 import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
 import de.nicetoapp.nachbarblickbackend.domain.model.Areas
-import de.nicetoapp.nachbarblickbackend.domain.ports.AreaSource
+import de.nicetoapp.nachbarblickbackend.domain.model.RawExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
+import de.nicetoapp.nachbarblickbackend.domain.ports.RawSource
 import java.io.IOException
 import java.nio.file.Files
 import java.time.LocalDate
@@ -15,10 +17,12 @@ import kotlin.io.path.deleteRecursively
 class Vg250AreaSource(
     private val downloads: Downloads,
     private val zipUrl: String = "${VG250_EW.url}aktuell/vg250-ew_12-31.utm32s.gpkg.ebenen.zip",
-) : AreaSource {
+) : RawSource {
+    override val source = VG250_EW
+    override val table = "raw.bkg_areas"
 
     @OptIn(ExperimentalPathApi::class)
-    override fun fetch(): Areas {
+    override fun fetch(): RawExtract {
         val folder = Files.createTempDirectory("nachbarblick-areas")
         try {
             val zip = downloads.verified(zipUrl, folder.resolve("areas.zip"))
@@ -26,12 +30,15 @@ class Vg250AreaSource(
                 val date = it.read("aktualitaet.txt") { input -> String(input.readAllBytes(), Charsets.ISO_8859_1) }
                 val geoPackage = folder.resolve("areas.gpkg")
                 it.read("DE_VG250.gpkg") { input -> Files.copy(input, geoPackage) }
-                return Vg250GeoPackage(geoPackage).read(LocalDate.parse(date.trim(), GERMAN_DATE))
+                val dataDate = LocalDate.parse(date.trim(), GERMAN_DATE)
+                return RawExtract(dataDate, Vg250GeoPackage(geoPackage).read(dataDate))
             }
         } finally {
             folder.deleteRecursively()
         }
     }
+
+    fun interpret(records: List<RawRecord>): Areas = Vg250Areas.interpret(records)
 
     private fun <T> ZipFile.read(fileName: String, use: (java.io.InputStream) -> T): T {
         val entry = entries().asSequence().singleOrNull { it.name.substringAfterLast('/') == fileName }

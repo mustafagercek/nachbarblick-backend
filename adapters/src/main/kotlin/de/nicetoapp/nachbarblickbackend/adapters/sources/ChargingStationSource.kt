@@ -43,6 +43,7 @@ class ChargingStationSource(
 ) : AmenitySource {
 
     override val source = CHARGING_REGISTER
+    override val table = "raw.bnetza_charging_units"
     override val kinds = setOf(AmenityKind.CHARGING_STATION)
     override val state = null
 

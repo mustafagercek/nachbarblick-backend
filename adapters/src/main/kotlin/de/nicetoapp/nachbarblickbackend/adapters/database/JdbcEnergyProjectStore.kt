@@ -52,7 +52,7 @@ private class JdbcEnergyProjectStore<D>(
             markMissing(source)
             writeProjects(source)
             writePlants(source)
-            writeCoverage(source)
+            jdbc.writeCoverage(source, "raw.mastr_$table")
             jdbc.queryForObject(
                 """
                 SELECT count(*) FILTER (WHERE is_new) AS new, count(*) FILTER (WHERE NOT is_new) AS changed,
@@ -167,18 +167,6 @@ private class JdbcEnergyProjectStore<D>(
             ON CONFLICT (external_id) DO UPDATE SET source_id = excluded.source_id,
                 energy_project_id = excluded.energy_project_id,
                 ${plantColumns.joinToString { "$it = excluded.$it" }}, missing_since = NULL
-            """,
-            source.id,
-        )
-    }
-
-    private fun writeCoverage(source: Source) {
-        jdbc.update(
-            """
-            INSERT INTO source_coverage (source_id, municipality_key, status, last_checked, last_fetched)
-            SELECT ?, key, 'available', now(), now() FROM municipalities
-            ON CONFLICT (source_id, municipality_key) DO UPDATE
-            SET status = 'available', last_checked = now(), last_fetched = now()
             """,
             source.id,
         )

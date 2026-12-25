@@ -17,19 +17,20 @@ import de.nicetoapp.nachbarblickbackend.domain.model.RegisterExtract
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.domain.model.StateKey
 
-/** Brings one data set into the database. Knows nothing about when it runs */
+/** One data set: brings it into the schema raw, or makes a finished table from there. Knows nothing about when it runs */
 interface Importer {
     val name: String
     val source: Source
 
-    /** False if other data refers to this data, so that it cannot simply be deleted */
+    /** False if other data refers to this data, so that it cannot simply be deleted. Then fresh changes nothing */
     val canStartFresh: Boolean get() = true
 
     /** [fresh]: delete our data of this kind first. If the import fails, the old data stays */
     fun run(fresh: Boolean = false): ImportResult
 }
 
-interface AreaSource {
+/** Where areas come from. Not a download, they are made from the schema raw. The same for population and power plants */
+fun interface AreaSource {
     fun fetch(): Areas
 }
 
@@ -40,9 +41,8 @@ interface AreaStore {
     fun save(areas: Areas, source: Source, initialStatus: (DistrictKey) -> DistrictStatus): ImportResult
 }
 
-interface PopulationSource {
-    fun years(): List<Int>
-    fun fetch(year: Int): PopulationYear
+fun interface PopulationSource {
+    fun fetch(): List<PopulationYear>
 }
 
 interface PopulationStore {
@@ -53,7 +53,7 @@ interface PopulationStore {
 }
 
 /** Official register of power plants, for one kind of plant */
-interface EnergyRegister<D> {
+fun interface EnergyRegister<D> {
     /** All of Germany */
     fun fetch(): RegisterExtract<D>
 }
@@ -68,19 +68,25 @@ interface EnergyProjectStore<D> {
 }
 
 /**
- * A source of places, in two parts: [fetch] downloads its entries for the schema raw, [interpret] makes places of them.
- * So a better [interpret] needs no new download.
+ * Downloads the entries of a source for one table in the schema raw. What they mean is decided later, so that a better
+ * interpretation needs no new download.
  */
-interface AmenitySource {
+interface RawSource {
     val source: Source
 
+    /** With the schema, named source_content: raw.osm_places */
+    val table: String
+
+    fun fetch(): RawExtract
+}
+
+/** A source of places: [interpret] makes them from its entries */
+interface AmenitySource : RawSource {
     /** Which kinds [interpret] can return */
     val kinds: Set<AmenityKind>
 
     /** The only state in it, null = all of Germany */
     val state: StateKey?
-
-    fun fetch(): RawExtract
 
     /** Only entries with a location. One entry can be several places, and several entries can be one */
     fun interpret(records: List<RawRecord>): List<Amenity>
@@ -89,10 +95,13 @@ interface AmenitySource {
 /** The tables in the schema raw */
 interface RawStore {
     /** Without those that are gone from the source */
-    fun count(source: Source): Int
+    fun count(table: String): Int
 
-    /** All or nothing. [state]: the only state in it, null = all of Germany */
-    fun save(extract: RawExtract, source: Source, state: StateKey?, fresh: Boolean = false): ImportResult
+    /** All or nothing */
+    fun save(extract: RawExtract, table: String, fresh: Boolean = false): ImportResult
+
+    /** Without those that are gone from the source */
+    fun read(table: String): List<RawRecord>
 }
 
 /** Distances to the real boundaries. 0 = inside */

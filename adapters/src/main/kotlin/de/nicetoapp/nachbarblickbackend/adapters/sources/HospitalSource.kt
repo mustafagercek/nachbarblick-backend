@@ -44,6 +44,7 @@ class HospitalSource(
 ) : AmenitySource {
 
     override val source = HOSPITAL_ATLAS
+    override val table = "raw.klinikatlas_hospitals"
     override val kinds = setOf(AmenityKind.HOSPITAL)
     override val state = null
 

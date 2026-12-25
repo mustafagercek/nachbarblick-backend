@@ -10,7 +10,7 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.AreaStore
 import de.nicetoapp.nachbarblickbackend.domain.ports.Importer
 
 /** Districts and municipalities with their boundaries */
-class ImportAreas(
+class BuildAreas(
     override val source: Source,
     private val areaSource: AreaSource,
     private val store: AreaStore,

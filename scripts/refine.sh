@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Refines the imported places again: hides and merges duplicates, adds school types, applies data/amenity-corrections.csv.
-# Checks the quality after each step and warns if it got worse.
-# Downloads nothing. Runs by itself after each import of places, so it is only needed after changing a rule or a correction.
+# Makes the finished tables from the raw data, downloads nothing. First areas, population and energy, then the places:
+# hides and merges duplicates, adds school types, applies data/amenity-corrections.csv. Warns if a step made the data worse.
+# Needed after scripts/import-raw.sh and after changing a rule or a correction.
 #
 #   scripts/refine.sh                      everything
-#   scripts/refine.sh schools              only schools, the rest keeps its findings. Much faster
-#   scripts/refine.sh 08136065             only Schwäbisch Gmünd. 08136 would be the district, 08 the state
+#   scripts/refine.sh schools              only schools, the rest stays as it is. Much faster
+#   scripts/refine.sh 08136065             only the places in Schwäbisch Gmünd. 08136 would be the district, 08 the state
 #   scripts/refine.sh schools 08136        both
+#   scripts/refine.sh population           only this table. Also: areas, wind_turbines, solar_parks, battery_storages
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

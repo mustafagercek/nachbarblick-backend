@@ -9,7 +9,7 @@ import de.nicetoapp.nachbarblickbackend.domain.ports.PopulationSource
 import de.nicetoapp.nachbarblickbackend.domain.ports.PopulationStore
 
 /** Residents per municipality and year. Municipalities that no longer exist are left out */
-class ImportPopulation(
+class BuildPopulation(
     override val source: Source,
     private val populationSource: PopulationSource,
     private val store: PopulationStore,
@@ -18,15 +18,14 @@ class ImportPopulation(
 
     override fun run(fresh: Boolean): ImportResult {
         val today = store.municipalityKeys()
-        if (today.isEmpty()) throw SuspiciousImport("No municipalities yet, import areas first")
-        val years = populationSource.years()
-        if (years.isEmpty()) throw SuspiciousImport("The source lists no years")
+        if (today.isEmpty()) throw SuspiciousImport("No municipalities yet, areas must be there first")
+        val years = populationSource.fetch()
+        if (years.isEmpty()) throw SuspiciousImport("The source has no years")
 
         val gone = mutableSetOf<String>()
-        val counts = years.flatMap { year ->
-            val fetched = populationSource.fetch(year)
+        val counts = years.flatMap { fetched ->
             if (fetched.totals.size < today.size * MIN_SHARE) {
-                throw SuspiciousImport("$year: only ${fetched.totals.size} municipalities, today there are ${today.size}")
+                throw SuspiciousImport("${fetched.date.year}: only ${fetched.totals.size} municipalities, today there are ${today.size}")
             }
             fetched.totals.mapNotNull { (key, total) ->
                 if (key !in today) gone += key.value

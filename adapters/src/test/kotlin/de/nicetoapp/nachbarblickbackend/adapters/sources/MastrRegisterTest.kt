@@ -34,6 +34,8 @@ class MastrRegisterTest {
     private val url = "http://127.0.0.1:${server.address.port}"
     private val source = MastrWindTurbines(Downloads(), url, Duration.ZERO)
 
+    private fun <D> MastrRegister<D>.fetchAll() = interpret(fetch().records)
+
     @AfterEach
     fun stop() = server.stop(0)
 
@@ -48,7 +50,7 @@ class MastrRegisterTest {
     fun `reads all pages and translates the fields`() {
         pages = listOf(row(1) + "," + row(2, status = 37, approval = "\"SGE1\""), row(3, status = 99))
         total = 3
-        val (planned, operating) = source.fetch().plants.also { assertEquals(2, it.size) }
+        val (planned, operating) = source.fetchAll().plants.also { assertEquals(2, it.size) }
         assertEquals(2, queries.size)
         assertTrue("page=1&pageSize=5000&filter=Energieträger~eq~'2497'" in queries[0], queries[0])
         assertEquals(Phase.PLANNED, planned.phase)
@@ -65,7 +67,9 @@ class MastrRegisterTest {
     fun `names of private persons never leave the source`() {
         pages = listOf(row(1, person = "\"518\"") + "," + row(2, person = "null"))
         total = 2
-        source.fetch().plants.forEach {
+        val raw = source.fetch()
+        assertFalse(raw.records.any { "Erika" in it.values.toString() })
+        source.interpret(raw.records).plants.forEach {
             assertNull(it.group)
             assertFalse("Erika" in it.toString())
         }
@@ -75,7 +79,7 @@ class MastrRegisterTest {
     fun `counts turbines without municipality, for example at sea`() {
         pages = listOf(row(1) + "," + row(2, key = "null") + "," + row(3, key = "\"05334\""))
         total = 3
-        val register = source.fetch()
+        val register = source.fetchAll()
         assertEquals(listOf("SEE1"), register.plants.map { it.plant.externalId })
         assertEquals(2, register.withoutMunicipality)
     }
@@ -98,7 +102,7 @@ class MastrRegisterTest {
             unit(2, 1200.0, """"ArtDerSolaranlageId":853"""),
         )
         total = 1
-        val plants = MastrSolarParks(Downloads(), url, Duration.ZERO).fetch().plants
+        val plants = MastrSolarParks(Downloads(), url, Duration.ZERO).fetchAll().plants
         assertTrue("gt~'99'~and~Art der Solaranlage~eq~'852'" in queries[0], queries[0])
         assertTrue("gt~'999'~and~Art der Solaranlage~eq~'853'" in queries[1], queries[1])
         assertEquals(listOf(SolarDetails(SolarKind.OPEN_LAND, 15.3), SolarDetails(SolarKind.ROOF, null)), plants.map { it.plant.details })
@@ -114,7 +118,7 @@ class MastrRegisterTest {
             unit(3, 2000.0, """"Stromspeichertechnologie":1537,"NutzbareSpeicherkapazitaet":4000.0"""),
         ).joinToString(","))
         total = 3
-        val plants = MastrBatteryStorages(Downloads(), url, Duration.ZERO).fetch().plants
+        val plants = MastrBatteryStorages(Downloads(), url, Duration.ZERO).fetchAll().plants
         assertEquals(listOf(4.0, null), plants.map { it.plant.details.capacityMwh })
     }
 }

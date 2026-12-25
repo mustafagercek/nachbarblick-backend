@@ -4,7 +4,8 @@ import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportAmenities
+import de.nicetoapp.nachbarblickbackend.domain.model.SuspiciousImport
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildTables
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportListener
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportOutcome
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
@@ -38,24 +39,34 @@ internal fun parseImportOptions(args: List<String>): ImportOptions {
     return options
 }
 
-/** [field]: only the methods for this column, then there is exactly one kind */
-internal data class RefineTarget(val scope: RefineScope = RefineScope(), val field: RefinedField? = null)
+/** The finished tables that are made without an assembly line */
+internal val BUILT_TABLES = setOf("areas", "population", "wind_turbines", "solar_parks", "battery_storages")
 
-/** In any order: areas like 08136065, kinds like `schools` or `bakery`, or one column like `schools.school_types`. Nothing = everything */
+/** [field]: only the methods for this column, then there is exactly one kind. [tables]: of [BUILT_TABLES] */
+internal data class RefineTarget(val scope: RefineScope = RefineScope(), val field: RefinedField? = null, val tables: Set<String> = emptySet()) {
+    val isAll get() = scope.isAll && tables.isEmpty()
+
+    /** False if only [tables] were asked for */
+    val hasPlaces get() = isAll || !scope.isAll
+}
+
+/** In any order: areas like 08136065, kinds like `schools` or `bakery`, one column like `schools.school_types`, or tables like `population`. Nothing = everything */
 internal fun parseRefineTarget(args: List<String>): RefineTarget {
-    val (areas, names) = args.partition { arg -> arg.all { it.isDigit() } }
+    val (areas, words) = args.partition { arg -> arg.all { it.isDigit() } }
+    val (tables, names) = words.partition { it in BUILT_TABLES }
+    require(tables.isEmpty() || areas.isEmpty()) { "${tables.joinToString()}: only for all of Germany" }
     val columns = names.filter { '.' in it }
     require(columns.isEmpty() || names.size == 1) { "Only one column at a time" }
     val kinds = names.map { name ->
         val kind = name.substringBefore('.')
         requireNotNull(AmenityKind.entries.find { it.name.lowercase() in setOf(kind, kind.removeSuffix("s")) }) {
-            "Unknown: $kind. There are: ${AmenityKind.entries.joinToString { it.name.lowercase() }}"
+            "Unknown: $kind. There are: ${(BUILT_TABLES + AmenityKind.entries.map { it.name.lowercase() }).joinToString()}"
         }
     }
     val field = columns.singleOrNull()?.substringAfter('.')?.let { column ->
         requireNotNull(RefinedField.entries.find { it.name.lowercase() == column }) { "Unknown column: $column" }
     }
-    return RefineTarget(RefineScope(areas.map(::AreaKey).toSet(), kinds.toSet()), field)
+    return RefineTarget(RefineScope(areas.map(::AreaKey).toSet(), kinds.toSet()), field, tables.toSet())
 }
 
 /** Only what matters to the person who waits. Errors of the libraries still show */
@@ -78,11 +89,25 @@ internal fun runImports(context: ApplicationContext, options: ImportOptions): Bo
         if (failed.isEmpty()) log.info("All raw data is in after {}. Next: scripts/refine.sh", since(start)) else log.error("Done in {}, but failed: {}", since(start), failed.joinToString())
         return failed.isEmpty()
     }
-    val amenityImporters = context.getBeansOfType(ImportAmenities::class.java).values.map { it.name }
-    if (outcomes.any { it is ImportOutcome.Ok && it.importer in amenityImporters } && !refine(context)) failed += "refine"
+    val downloaded = outcomes.filterIsInstance<ImportOutcome.Ok>().map { it.importer }.toSet()
+    val tables = downloaded intersect BUILT_TABLES
+    if (tables.isNotEmpty() && !build(context, tables, options.fresh)) failed += "build"
+    if ((downloaded intersect PLACES).isNotEmpty() && !refine(context)) failed += "refine"
     if (!quality(context, save = failed.isEmpty())) failed += "quality"
     if (failed.isEmpty()) log.info("All done in {}", since(start)) else log.error("Done in {}, but failed: {}", since(start), failed.joinToString())
     return failed.isEmpty()
+}
+
+/** Makes the finished tables for areas, population and energy from the raw data. [tables]: empty = all. Returns false if at least one failed */
+internal fun build(context: ApplicationContext, tables: Set<String> = emptySet(), fresh: Boolean = false): Boolean {
+    val log = LoggerFactory.getLogger("import")
+    log.info("Building {} from the raw data", tables.joinToString().ifEmpty { "areas, population and energy" })
+    return try {
+        context.getBean(BuildTables::class.java).run(tables, fresh, ImportLogger(log)).none { it is ImportOutcome.Failed }
+    } catch (error: IllegalArgumentException) {
+        log.error("  {}", error.message)
+        false
+    }
 }
 
 /** Returns false if it failed */
@@ -97,7 +122,7 @@ internal fun refine(context: ApplicationContext, scope: RefineScope = RefineScop
         log.info("  done in {}", since(start))
         return true
     } catch (error: Exception) {
-        log.error("  FAILED after {}, the old findings stay", since(start), error)
+        log.failed("the old findings stay", start, error)
         return false
     }
 }
@@ -117,10 +142,15 @@ private class ImportLogger(private val log: Logger) : ImportListener {
                 notes.forEach { log.info("  {}", it) }
                 if (issues.isNotEmpty()) log.info("  {} issues, see table import_issues", issues.size)
             }
-            is ImportOutcome.Failed -> log.error("  FAILED after {}, the old data stays", since(start), outcome.error)
+            is ImportOutcome.Failed -> log.failed("the old data stays", start, outcome.error)
         }
     }
 }
+
+/** Where in the code it happened only matters if we did not expect it */
+private fun Logger.failed(consequence: String, start: Instant, error: Exception) =
+    if (error is SuspiciousImport) error("  FAILED after {}, {}: {}", since(start), consequence, error.message)
+    else error("  FAILED after {}, {}", since(start), consequence, error)
 
 internal fun since(start: Instant): String {
     val seconds = Duration.between(start, Instant.now()).seconds

@@ -42,7 +42,7 @@ class NachbarblickBackendApplicationTests {
     fun `starts, creates all tables and knows the importers`() {
         val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
             .query(Int::class.java).single()
-        assertEquals(24, tables)
+        assertEquals(29, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
         assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
     }
@@ -54,7 +54,9 @@ class NachbarblickBackendApplicationTests {
         assertEquals(RefineScope(areas = setOf(AreaKey("08136065"), AreaKey("08"))), scope("08136065", "08"))
         assertEquals(RefineScope(setOf(AreaKey("08136")), setOf(AmenityKind.SCHOOL, AmenityKind.BAKERY)), scope("schools", "08136", "bakery"))
         assertEquals(RefineTarget(RefineScope(kinds = setOf(AmenityKind.SCHOOL)), RefinedField.SCHOOL_TYPES), parseRefineTarget(listOf("schools.school_types")))
-        for (wrong in listOf(listOf("8136065"), listOf("Aalen"), listOf("schools.typo"), listOf("schools.name", "bakery"), listOf("--area", "08136"))) {
+        assertEquals(RefineTarget(tables = setOf("areas", "population")), parseRefineTarget(listOf("areas", "population")))
+        assertEquals(listOf(true to true, false to false, false to true), listOf(emptyList(), listOf("areas"), listOf("schools")).map { parseRefineTarget(it) }.map { it.isAll to it.hasPlaces })
+        for (wrong in listOf(listOf("areas", "08"), listOf("8136065"), listOf("Aalen"), listOf("schools.typo"), listOf("schools.name", "bakery"), listOf("--area", "08136"))) {
             assertThrows<IllegalArgumentException> { parseRefineTarget(wrong) }
         }
     }

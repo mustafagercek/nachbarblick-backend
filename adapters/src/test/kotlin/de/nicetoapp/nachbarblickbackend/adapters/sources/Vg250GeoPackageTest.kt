@@ -58,7 +58,7 @@ class Vg250GeoPackageTest {
 
     @Test
     fun `simplifies neighbours together so that no gap appears`() {
-        val areas = Vg250GeoPackage(geoPackage()).read(LocalDate.of(2025, 12, 31))
+        val areas = Vg250Areas.interpret(Vg250GeoPackage(geoPackage()).read(LocalDate.of(2025, 12, 31)).shuffled())
         assertEquals(listOf("Links", "Rechts"), areas.municipalities.map { it.name })
         assertNull(areas.municipalities[1].areaKm2)
         assertEquals(listOf(MunicipalityType.TOWN, MunicipalityType.MUNICIPALITY), areas.municipalities.map { it.type })

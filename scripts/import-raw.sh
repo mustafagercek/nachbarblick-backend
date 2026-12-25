@@ -3,7 +3,7 @@
 # Can run again at any time: it then only saves what is new or has changed.
 #
 #   scripts/import-raw.sh                       all sources
-#   scripts/import-raw.sh areas amenities       only some, areas must be there first
+#   scripts/import-raw.sh areas amenities       only some
 #
 # There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals
 set -euo pipefail

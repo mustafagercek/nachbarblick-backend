@@ -32,13 +32,12 @@ class ImportsTest {
     }
 
     @Test
-    fun `fresh needs a name and does not work for areas`() {
+    fun `fresh needs a name and leaves alone what others refer to`() {
         val run = RunImports(listOf(importer("population"), importer("areas")), sources, log)
         assertThrows<IllegalArgumentException> { run.run(fresh = true) }
-        assertThrows<IllegalArgumentException> { run.run(setOf("areas", "population"), fresh = true) }
         assertEquals(emptyList<String>(), calls)
-        run.run(setOf("population"), fresh = true)
-        assertEquals(listOf("source", "start population", "fresh", "ok"), calls)
+        run.run(setOf("areas", "population"), fresh = true)
+        assertEquals(listOf("source", "start areas", "ok", "source", "start population", "fresh", "ok"), calls)
     }
 
     @Test
@@ -79,7 +78,7 @@ class ImportsTest {
             ImportResult(0, 0, 0).also { statuses = areas.districts.map { initialStatus(it.key) } }
     }
 
-    private fun importAreas(fetched: Int, store: AreaStore) = ImportAreas(
+    private fun importAreas(fetched: Int, store: AreaStore) = BuildAreas(
         source,
         object : AreaSource {
             override fun fetch() = Areas(
@@ -109,11 +108,10 @@ class ImportsTest {
         override fun save(counts: List<PopulationCount>, source: Source, fresh: Boolean) = ImportResult(counts.size, 0, 0).also { saved = counts }
     }
 
-    private fun importPopulation(totals: Map<MunicipalityKey, Int?>, store: PopulationStore) = ImportPopulation(
+    private fun importPopulation(totals: Map<MunicipalityKey, Int?>, store: PopulationStore) = BuildPopulation(
         source,
         object : PopulationSource {
-            override fun years() = listOf(2025)
-            override fun fetch(year: Int) = PopulationYear(LocalDate.of(year, 12, 31), totals)
+            override fun fetch() = listOf(PopulationYear(LocalDate.of(2025, 12, 31), totals))
         },
         store,
     )
@@ -136,21 +134,35 @@ class ImportsTest {
         assertThrows<SuspiciousImport> { importPopulation(mapOf(keys[0] to 1), FakePopulationStore(emptySet())).run() }
     }
 
+    private class FakeRaw(val counts: Map<String, Int>) : RawStore {
+        override fun count(table: String) = counts.getValue(table)
+        override fun save(extract: RawExtract, table: String, fresh: Boolean) = ImportResult(extract.records.size, 0, 0)
+        override fun read(table: String) = emptyList<RawRecord>()
+    }
+
     @Test
-    fun `amenities stop below 80 percent`() {
-        fun run(fetched: Int, known: Int) = ImportAmenities(
+    fun `builds only what has been downloaded, areas first`() {
+        val steps = listOf(BuildStep("raw.p", importer("population")), BuildStep("raw.w", importer("wind")), BuildStep("raw.a", importer("areas")))
+        val build = BuildTables(steps, FakeRaw(mapOf("raw.p" to 1, "raw.w" to 0, "raw.a" to 1)), sources, log)
+        assertEquals(listOf("areas", "population"), build.run().map { it.importer })
+        assertEquals(listOf("population"), build.run(setOf("population")).map { it.importer })
+        assertThrows<IllegalArgumentException> { build.run(setOf("wind")) }
+        calls.clear()
+        assertThrows<IllegalArgumentException> { BuildTables(steps, FakeRaw(mapOf("raw.p" to 1, "raw.w" to 1, "raw.a" to 0)), sources, log).run() }
+        assertEquals(emptyList<String>(), calls)
+        assertThrows<IllegalArgumentException> { build.run(setOf("typo")) }
+    }
+
+    @Test
+    fun `downloads stop below 80 percent`() {
+        fun run(fetched: Int, known: Int) = DownloadRaw(
             "amenities",
-            object : AmenitySource {
+            object : RawSource {
                 override val source = this@ImportsTest.source
-                override val kinds = setOf(AmenityKind.BAKERY)
-                override val state = null
+                override val table = "raw.test"
                 override fun fetch() = RawExtract(LocalDate.of(2026, 12, 22), List(fetched) { RawRecord("n$it", emptyMap(), GeoPoint(48.0, 10.0)) }, 3)
-                override fun interpret(records: List<RawRecord>) = emptyList<Amenity>()
             },
-            object : RawStore {
-                override fun count(source: Source) = known
-                override fun save(extract: RawExtract, source: Source, state: StateKey?, fresh: Boolean) = ImportResult(fetched, 0, 0)
-            },
+            FakeRaw(mapOf("raw.test" to known)),
         ).run()
         assertThrows<SuspiciousImport> { run(79, known = 100) }
         assertThrows<SuspiciousImport> { run(0, known = 0) }

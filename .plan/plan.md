@@ -14,7 +14,7 @@ Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
 - [x] Schritte: keine echten Schulen ausblenden · Schulart aus Namen und Webadresse · Kitas, Hochschulen, übrige Hallen und Schulhöfe ausblenden · Doppeltes in Umrissen zusammenfassen · gleicher Name bis 50 m zusammenfassen (nicht Ladesäulen, Kliniken) · Korrekturen aus `data/amenity-corrections.csv`
 - [x] Aufbau als Fließband (`AssemblyLine` je Art): `intake` (welche Quellen) → `clean` → `enrich` je Spalte (stärkste Methode zuerst, `WhatTheSourceSays` = Wert der Quelle) → `resolve` → Korrekturen. Eigene Schnittstelle und eigener Ordner je Station, Spalte `stage` in `amenity_refinements`
 - [ ] Genauigkeit: 100–200 zufällige Schulen von Hand prüfen (`data/school-truth.csv`), nicht zum Schreiben von Regeln verwenden
-- [ ] Auch Gebiete, Einwohner und Energie erst nach `raw` (`raw.bkg_…`, `raw.mastr_…`), Gruppieren und Prüfen der Standorte gehört dann zur Verfeinerung
+- [x] Auch Gebiete, Einwohner und Energie erst nach `raw` (`raw.bkg_areas`, `raw.bkg_population`, `raw.mastr_…`), `BuildTables` macht daraus die fertigen Tabellen (Teil von `scripts/refine.sh`)
 - [ ] Amtliche Schulliste (Kultusministerium BW, WFS) als stärkste Methode für Schulart und Adresse, ergänzt fehlende Schulen
 - [x] Datenqualität (`scripts/quality.sh`): je Tabelle, wie viele Zeilen die wichtigen Felder haben · Verlauf in `data/quality-history.csv` · neue Tabellen in `QualityChecks.kt` eintragen, ein Test prüft das
 - [x] Prüfung nach jedem Schritt (`StepCheck`, in `refine.sh` und `check-steps.sh`): neue und verlorene Werte, Anteile, Übereinstimmung mit der Quelle · warnt bei Verschlechterung, unter 95 % richtig oder ohne Wirkung

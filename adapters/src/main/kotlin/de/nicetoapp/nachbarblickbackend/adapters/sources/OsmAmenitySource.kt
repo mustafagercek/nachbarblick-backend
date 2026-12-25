@@ -45,6 +45,7 @@ class OsmAmenitySource(
     private val baseUrl: String = "https://download.geofabrik.de/",
 ) : AmenitySource {
     override val source = OSM
+    override val table = "raw.osm_places"
     override val kinds = OSM_AMENITY_KINDS.map { it.kind }.toSet()
     override val state = region.state
 

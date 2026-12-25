@@ -6,7 +6,9 @@ import de.nicetoapp.nachbarblickbackend.adapters.util.RemoteZip
 import de.nicetoapp.nachbarblickbackend.adapters.util.importLog
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
 import de.nicetoapp.nachbarblickbackend.domain.model.PopulationYear
-import de.nicetoapp.nachbarblickbackend.domain.ports.PopulationSource
+import de.nicetoapp.nachbarblickbackend.domain.model.RawExtract
+import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
+import de.nicetoapp.nachbarblickbackend.domain.ports.RawSource
 import java.io.IOException
 import java.time.LocalDate
 
@@ -14,21 +16,30 @@ import java.time.LocalDate
 class Vg250PopulationSource(
     private val downloads: Downloads,
     private val baseUrl: String = VG250_EW.url,
-) : PopulationSource {
+) : RawSource {
+    override val source = VG250_EW
+    override val table = "raw.bkg_population"
 
-    override fun years(): List<Int> =
-        YEAR_FOLDER.findAll(downloads.text(baseUrl)).map { it.groupValues[1].toInt() }.distinct().sorted().toList()
+    override fun fetch(): RawExtract {
+        val years = YEAR_FOLDER.findAll(downloads.text(baseUrl)).map { it.groupValues[1].toInt() }.distinct().sorted().toList()
+        return RawExtract(years.lastOrNull()?.let(::lastDay), years.flatMap(::fetch))
+    }
 
-    override fun fetch(year: Int): PopulationYear {
+    private fun lastDay(year: Int) = LocalDate.of(year, 12, 31)
+
+    private fun fetch(year: Int): Collection<RawRecord> {
         importLog.info("  reading {}", year)
         val folder = "$baseUrl$year/"
         val zip = SHAPE_ZIP.find(downloads.text(folder))?.groupValues?.get(1) ?: throw IOException("No ZIP in $folder")
-        val totals = Dbf(RemoteZip(downloads, folder + zip).read("vg250_gem.dbf"))
+        return Dbf(RemoteZip(downloads, folder + zip).read("vg250_gem.dbf"))
             .rows("AGS", "GF", "EWZ")
             .filter { (_, gf, _) -> gf.toDouble().toInt() == LAND }
-            .associate { (key, _, total) -> MunicipalityKey(key) to parseTotal(total) }
-        return PopulationYear(LocalDate.of(year, 12, 31), totals)
+            .associate { (key, gf, total) -> key to RawRecord("$year:$key", mapOf("AGS" to key, "GF" to gf, "EWZ" to total), location = null, lastEdited = lastDay(year)) }
+            .values
     }
+
+    fun interpret(records: List<RawRecord>): List<PopulationYear> = records.groupBy { it.lastEdited!! }.toSortedMap()
+        .map { (date, rows) -> PopulationYear(date, rows.associate { MunicipalityKey(it.values.getValue("AGS")) to parseTotal(it.values.getValue("EWZ")) }) }
 
     /** Empty or negative = unknown. Some years write 66113.000000000000000 */
     private fun parseTotal(text: String): Int? =

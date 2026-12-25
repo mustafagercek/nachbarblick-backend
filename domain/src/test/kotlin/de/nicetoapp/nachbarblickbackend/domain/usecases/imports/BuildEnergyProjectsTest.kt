@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.LocalDate
 
-class ImportEnergyProjectsTest {
+class BuildEnergyProjectsTest {
     private var saved: List<EnergyProject<WindDetails>>? = null
     private var known = 0
 
@@ -32,7 +32,7 @@ class ImportEnergyProjectsTest {
         phase, approved, park, "Ort", start?.let(LocalDate::parse), "url/$id",
     )
 
-    private fun run(vararg turbines: RegisteredPlant<WindDetails>) = ImportWindTurbines(
+    private fun run(vararg turbines: RegisteredPlant<WindDetails>) = BuildWindTurbines(
         Source("s", "S", "u", "l", "a"),
         object : EnergyRegister<WindDetails> {
             override fun fetch() = RegisterExtract(turbines.toList(), withoutMunicipality = 7)
@@ -126,7 +126,7 @@ class ImportEnergyProjectsTest {
         val land = SolarDetails(SolarKind.OPEN_LAND, null)
         val roof = SolarDetails(SolarKind.ROOF, null)
         val store = Saved<SolarDetails>()
-        ImportSolarParks(source, register(
+        BuildSolarParks(source, register(
             registered("1", land, "SEL1", 0.1), registered("2", land, "SEL1", 5.0), registered("3", land, "SEL1", 0.09),
             registered("4", roof, "SEL1", 1.0), registered("5", roof, "SEL2", 0.9),
             registered("6", land, null, 2.0, Phase.PLANNED),
@@ -144,7 +144,7 @@ class ImportEnergyProjectsTest {
     @Test
     fun `batteries count from 1 MW`() {
         val store = Saved<StorageDetails>()
-        ImportBatteryStorages(source, register(
+        BuildBatteryStorages(source, register(
             registered("1", StorageDetails(2.0), "SEL1", 1.0), registered("2", StorageDetails(null), "SEL2", 0.99),
         ), distances, store).run()
         assertEquals(listOf("storage:SEL1:operating" to "Batteriespeicher Ort"), store.projects.map { it.externalId to it.name })

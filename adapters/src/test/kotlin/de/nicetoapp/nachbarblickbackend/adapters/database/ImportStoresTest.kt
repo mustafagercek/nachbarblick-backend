@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import org.locationtech.jts.io.WKBReader
 import org.locationtech.jts.io.WKBWriter
 import org.locationtech.jts.io.WKTReader
 import org.springframework.dao.DataAccessException
@@ -53,7 +54,7 @@ class ImportStoresTest {
 
     @BeforeEach
     fun clean() {
-        jdbc.execute("TRUNCATE sources, raw.osm_places, raw.bnetza_charging_units, raw.klinikatlas_hospitals CASCADE")
+        jdbc.execute("TRUNCATE sources, raw.bkg_areas, raw.osm_places, raw.bnetza_charging_units, raw.klinikatlas_hospitals CASCADE")
         JdbcSourceStore(JdbcClient.create(jdbc)).save(source)
     }
 
@@ -180,16 +181,25 @@ class ImportStoresTest {
         val store = JdbcRawStore(jdbc, transaction)
         fun record(id: String, name: String, at: GeoPoint? = GeoPoint(48.0, 10.0)) = RawRecord(id, mapOf("shop" to "bakery", "name" to name), at, null, date)
         fun save(vararg records: RawRecord, fresh: Boolean = false) =
-            store.save(RawExtract(date, records.toList(), 0), source, StateKey("08"), fresh).let { Triple(it.new, it.changed, it.missing) }
+            store.save(RawExtract(date, records.toList(), 0), "raw.osm_places", fresh).let { Triple(it.new, it.changed, it.missing) }
         val name = "\"Zum, {Löwen}\" \\ 'x'"
         assertEquals(Triple(2, 0, 0), save(record("n1", name), record("n2", "B", at = null)))
         assertEquals(Triple(0, 0, 0), save(record("n1", name), record("n2", "B", at = null)))
         assertEquals(listOf(name, "B"), jdbc.queryForList("SELECT data->>'name' FROM raw.osm_places ORDER BY external_id", String::class.java))
         assertEquals(Triple(0, 1, 1), save(record("n1", "Neu")))
-        assertEquals(1, store.count(source))
+        assertEquals(1, store.count("raw.osm_places"))
         assertEquals(Triple(0, 1, 0), save(record("n1", "Neu"), record("n2", "B", at = null)))
         assertEquals(Triple(1, 0, 0), save(record("n3", "C"), fresh = true))
-        assertThrows<IllegalArgumentException> { store.count(source.copy(id = "other")) }
+    }
+
+    @Test
+    fun `raw shapes keep the coordinates of the source`() {
+        val shape = shapes(580_000).boundary
+        val store = JdbcRawStore(jdbc, transaction)
+        store.save(RawExtract(date, listOf(RawRecord("vg250_gem:1", mapOf("GEN" to ""), null, shape, date))), "raw.bkg_areas")
+        val read = store.read("raw.bkg_areas").single()
+        fun wkt(shape: Shape) = WKBReader().read(shape.wkb).toText() // the order of the bytes can differ
+        assertEquals(listOf(wkt(shape), 25832, null, mapOf("GEN" to ""), date), listOf(wkt(read.area!!), read.area!!.srid, read.location, read.values, read.lastEdited))
     }
 
     @Test
@@ -198,7 +208,7 @@ class ImportStoresTest {
         val (a, b) = jdbc.query("SELECT ST_Y(label_point), ST_X(label_point) FROM municipalities ORDER BY key") { row, _ -> GeoPoint(row.getDouble(1), row.getDouble(2)) }
         val raw = JdbcRawStore(jdbc, transaction)
         fun record(id: String, at: GeoPoint?, vararg tags: Pair<String, String>) = RawRecord(id, mapOf(*tags), at, null, date)
-        fun import(vararg records: RawRecord) = raw.save(RawExtract(date, records.toList(), 0), source, null)
+        fun import(vararg records: RawRecord) = raw.save(RawExtract(date, records.toList(), 0), "raw.osm_places")
         val school = record("w1", a, "amenity" to "school", "name" to "Grundschule", "school:de" to "Grundschule")
         val cafe = record("n1", b, "shop" to "bakery", "amenity" to "cafe", "name" to "Löwen")
         import(school, cafe, record("n8", null, "shop" to "bakery"), record("n9", GeoPoint(0.0, 0.0), "shop" to "bakery"))
@@ -215,6 +225,7 @@ class ImportStoresTest {
         assertEquals("{primary}", jdbc.queryForObject("SELECT school_types::text FROM schools", String::class.java))
         refine()
         assertEquals(first, places()) // also the same ids
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM source_coverage WHERE last_fetched IS NOT NULL", Int::class.java))
 
         // Trying out steps leaves everything as it is. One area leaves the others as they are
         import(record("w1", a, "amenity" to "school", "name" to "Neu"), record("n1", b, "shop" to "bakery", "name" to "Neu"))
@@ -496,7 +507,7 @@ class ImportStoresTest {
 
     @Test
     fun `runs are recorded`() {
-        val log = JdbcImportRunLog(JdbcClient.create(jdbc))
+        val log = JdbcImportRunLog(JdbcClient.create(jdbc), "download")
         log.finish(log.start("areas", source), ImportResult(1, 2, 3, issues = listOf(ImportIssue("x", "odd"))))
         assertEquals("odd", jdbc.queryForObject("SELECT reason FROM import_issues", String::class.java))
         log.fail(log.start("population", source), "broken")

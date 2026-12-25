@@ -21,13 +21,16 @@ import de.nicetoapp.nachbarblickbackend.adapters.sources.VG250_EW
 import de.nicetoapp.nachbarblickbackend.adapters.sources.Vg250AreaSource
 import de.nicetoapp.nachbarblickbackend.adapters.sources.Vg250PopulationSource
 import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
-import de.nicetoapp.nachbarblickbackend.domain.ports.Importer
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportAmenities
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportAreas
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportBatteryStorages
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportPopulation
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportSolarParks
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportWindTurbines
+import de.nicetoapp.nachbarblickbackend.domain.model.RawRecord
+import de.nicetoapp.nachbarblickbackend.domain.ports.RawSource
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildAreas
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildBatteryStorages
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildPopulation
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildSolarParks
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildStep
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildTables
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildWindTurbines
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
@@ -37,59 +40,67 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 
-/** A new data set needs one more [Importer] bean here */
+/**
+ * Every data set is first downloaded into the schema raw, as it is. The finished tables are made from there: areas, population and energy
+ * by [BuildTables], places by the assembly lines in [RefiningConfiguration]. A new source needs one more [DownloadRaw] here.
+ */
 @Configuration
 class ImportConfiguration {
+    private val downloads = Downloads()
     private val mastrDownloads = Downloads(readTimeout = Duration.ofSeconds(60))
-
-    @Bean
-    fun downloads() = Downloads()
-
-    @Bean
-    fun importAreas(downloads: Downloads, jdbc: JdbcTemplate, transaction: TransactionTemplate) =
-        ImportAreas(VG250_EW, Vg250AreaSource(downloads), JdbcAreaStore(jdbc, transaction))
-
-    @Bean
-    fun importPopulation(downloads: Downloads, jdbc: JdbcTemplate, transaction: TransactionTemplate) =
-        ImportPopulation(VG250_EW, Vg250PopulationSource(downloads), JdbcPopulationStore(jdbc, transaction))
-
-    @Bean
-    fun areaDistances(jdbc: JdbcClient) = JdbcAreaDistances(jdbc)
-
-    @Bean
-    fun importWindTurbines(distances: JdbcAreaDistances, jdbc: JdbcTemplate, transaction: TransactionTemplate) =
-        ImportWindTurbines(MASTR, MastrWindTurbines(mastrDownloads), distances, windProjectStore(jdbc, transaction))
-
-    @Bean
-    fun importSolarParks(distances: JdbcAreaDistances, jdbc: JdbcTemplate, transaction: TransactionTemplate) =
-        ImportSolarParks(MASTR, MastrSolarParks(mastrDownloads), distances, solarProjectStore(jdbc, transaction))
-
-    @Bean
-    fun importBatteryStorages(distances: JdbcAreaDistances, jdbc: JdbcTemplate, transaction: TransactionTemplate) =
-        ImportBatteryStorages(MASTR, MastrBatteryStorages(mastrDownloads), distances, storageProjectStore(jdbc, transaction))
-
-    @Bean
-    fun osmSource(@Value("\${nachbarblick.osm.region}") region: OsmRegion) = OsmAmenitySource(Downloads(readTimeout = Duration.ofHours(1)), region)
-
-    @Bean
-    fun chargingStationSource() = ChargingStationSource(Downloads())
-
-    @Bean
-    fun hospitalSource() = HospitalSource(Downloads())
-
-    @Bean
-    fun importAmenities(source: OsmAmenitySource, store: JdbcRawStore) = ImportAmenities("amenities", source, store)
-
-    @Bean
-    fun importChargingStations(source: ChargingStationSource, store: JdbcRawStore) = ImportAmenities("charging_stations", source, store)
-
-    @Bean
-    fun importHospitals(source: HospitalSource, store: JdbcRawStore) = ImportAmenities("hospitals", source, store)
+    private val areas = Vg250AreaSource(downloads)
+    private val population = Vg250PopulationSource(downloads)
+    private val windTurbines = MastrWindTurbines(mastrDownloads)
+    private val solarParks = MastrSolarParks(mastrDownloads)
+    private val batteryStorages = MastrBatteryStorages(mastrDownloads)
 
     @Bean
     fun rawStore(jdbc: JdbcTemplate, transaction: TransactionTemplate) = JdbcRawStore(jdbc, transaction)
 
     @Bean
-    fun runImports(importers: List<Importer>, jdbc: JdbcClient) =
-        RunImports(importers, JdbcSourceStore(jdbc), JdbcImportRunLog(jdbc))
+    fun osmSource(@Value("\${nachbarblick.osm.region}") region: OsmRegion) = OsmAmenitySource(Downloads(readTimeout = Duration.ofHours(1)), region)
+
+    @Bean
+    fun chargingStationSource() = ChargingStationSource(downloads)
+
+    @Bean
+    fun hospitalSource() = HospitalSource(downloads)
+
+    @Bean
+    fun runImports(osm: OsmAmenitySource, chargingStations: ChargingStationSource, hospitals: HospitalSource, raw: JdbcRawStore, jdbc: JdbcClient) = RunImports(
+        listOf(
+            DownloadRaw("areas", areas, raw),
+            DownloadRaw("population", population, raw),
+            DownloadRaw("wind_turbines", windTurbines, raw),
+            DownloadRaw("solar_parks", solarParks, raw),
+            DownloadRaw("battery_storages", batteryStorages, raw),
+            DownloadRaw(PLACES_OSM, osm, raw),
+            DownloadRaw(PLACES_CHARGING, chargingStations, raw),
+            DownloadRaw(PLACES_HOSPITALS, hospitals, raw),
+        ),
+        JdbcSourceStore(jdbc), JdbcImportRunLog(jdbc, "download"),
+    )
+
+    @Bean
+    fun buildTables(raw: JdbcRawStore, jdbc: JdbcTemplate, client: JdbcClient, transaction: TransactionTemplate): BuildTables {
+        val distances = JdbcAreaDistances(client)
+        fun <T> from(source: RawSource, interpret: (List<RawRecord>) -> T): T = interpret(raw.read(source.table))
+        return BuildTables(
+            listOf(
+                BuildStep(areas.table, BuildAreas(VG250_EW, { from(areas, areas::interpret) }, JdbcAreaStore(jdbc, transaction))),
+                BuildStep(population.table, BuildPopulation(VG250_EW, { from(population, population::interpret) }, JdbcPopulationStore(jdbc, transaction))),
+                BuildStep(windTurbines.table, BuildWindTurbines(MASTR, { from(windTurbines, windTurbines::interpret) }, distances, windProjectStore(jdbc, transaction))),
+                BuildStep(solarParks.table, BuildSolarParks(MASTR, { from(solarParks, solarParks::interpret) }, distances, solarProjectStore(jdbc, transaction))),
+                BuildStep(batteryStorages.table, BuildBatteryStorages(MASTR, { from(batteryStorages, batteryStorages::interpret) }, distances, storageProjectStore(jdbc, transaction))),
+            ),
+            raw, JdbcSourceStore(client), JdbcImportRunLog(client, "build"),
+        )
+    }
 }
+
+private const val PLACES_OSM = "amenities"
+private const val PLACES_CHARGING = "charging_stations"
+private const val PLACES_HOSPITALS = "hospitals"
+
+/** The downloads that places are made from */
+internal val PLACES = setOf(PLACES_OSM, PLACES_CHARGING, PLACES_HOSPITALS)

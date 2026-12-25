@@ -73,8 +73,7 @@ class Vg250PopulationSourceTest {
             Triple("08136003", "4", "-9999"),
             Triple("08136088", "2", "1"),
         ))
-        assertEquals(listOf(2010), source.years())
-        val year = source.fetch(2010)
+        val year = source.interpret(source.fetch().records).single()
         assertEquals(LocalDate.of(2010, 12, 31), year.date)
         assertEquals(mapOf("08136088" to 66113, "08136002" to null, "08136003" to null), year.totals.mapKeys { it.key.value })
     }
@@ -83,7 +82,7 @@ class Vg250PopulationSourceTest {
     fun `fails when the server sends the whole file instead of a part`() {
         serve(2010, dbf(Triple("08136088", "4", "1")))
         supportsRange = false
-        val error = assertThrows<ResourceAccessException> { source.fetch(2010) }
+        val error = assertThrows<ResourceAccessException> { source.fetch() }
         assertTrue("instead of a part" in error.message!!)
     }
 }

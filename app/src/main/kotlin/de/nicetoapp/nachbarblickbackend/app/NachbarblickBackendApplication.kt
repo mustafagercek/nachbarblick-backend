@@ -9,7 +9,7 @@ import kotlin.system.exitProcess
 @SpringBootApplication
 class NachbarblickBackendApplication
 
-/** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065]`: only refines the places. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right */
+/** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065]`: makes the finished tables from the raw data, downloads nothing. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right */
 fun main(args: Array<String>) {
     val command = args.firstOrNull()
     if (command == "import" || command == "refine" || command == "quality" || command == "check-steps") {
@@ -17,6 +17,7 @@ fun main(args: Array<String>) {
         val target = if (command == "refine" || command == "check-steps") parseRefineTarget(args.drop(1)) else RefineTarget()
         // Merging needs all columns, so saving only one would not fit the rest
         require(command != "refine" || target.field == null) { "refine works on whole kinds, e.g. schools. For one column there is check-steps" }
+        require(command != "check-steps" || target.tables.isEmpty()) { "check-steps is only for places" }
         val context = SpringApplicationBuilder(NachbarblickBackendApplication::class.java).web(WebApplicationType.NONE)
             .properties(IMPORT_LOGGING).run()
         val ok = context.use {
@@ -24,7 +25,11 @@ fun main(args: Array<String>) {
                 "quality" -> quality(it, save = false)
                 "check-steps" -> checkSteps(it, target)
                 // The history is about all places, so not after only some
-                "refine" -> refine(it, target.scope) && (!target.scope.isAll || quality(it, save = true))
+                "refine" -> {
+                    val built = (!target.isAll && target.tables.isEmpty()) || build(it, target.tables)
+                    val refined = !target.hasPlaces || refine(it, target.scope)
+                    built && refined && (!target.isAll || quality(it, save = true))
+                }
                 else -> runImports(it, options)
             }
         }
