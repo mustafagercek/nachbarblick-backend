@@ -1,3 +1,3 @@
 rootProject.name = 'nachbarblick-backend'
 
-include 'domain', 'adapters', 'app'
+include 'domain', 'pipelines', 'app'

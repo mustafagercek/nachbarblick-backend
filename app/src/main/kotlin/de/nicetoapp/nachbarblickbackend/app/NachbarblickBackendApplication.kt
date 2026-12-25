@@ -6,7 +6,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.boot.runApplication
 import kotlin.system.exitProcess
 
-@SpringBootApplication
+// The pipelines are in a package next to this one
+@SpringBootApplication(scanBasePackages = ["de.nicetoapp.nachbarblickbackend"])
 class NachbarblickBackendApplication
 
 /** Without arguments: the API. `import [--only areas,population] [--fresh] [--raw-only]`: runs the imports and ends. `refine [schools] [08136065]`: makes the finished tables from the raw data, downloads nothing. `quality`: shows how complete the data is. `check-steps [schools.school_types]`: shows what each refining step adds and how often it is right. `migrate`: only creates the tables */

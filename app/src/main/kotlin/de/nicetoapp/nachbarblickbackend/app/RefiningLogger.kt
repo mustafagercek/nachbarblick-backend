@@ -1,11 +1,11 @@
 package de.nicetoapp.nachbarblickbackend.app
 
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
-import de.nicetoapp.nachbarblickbackend.domain.model.Stage
-import de.nicetoapp.nachbarblickbackend.domain.usecases.places.LineOverview
-import de.nicetoapp.nachbarblickbackend.domain.usecases.places.RefiningListener
-import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.StepCheck
-import de.nicetoapp.nachbarblickbackend.domain.usecases.places.measurement.TableResult
+import de.nicetoapp.nachbarblickbackend.pipelines.places.LineOverview
+import de.nicetoapp.nachbarblickbackend.pipelines.places.RefiningListener
+import de.nicetoapp.nachbarblickbackend.pipelines.places.Stage
+import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.StepCheck
+import de.nicetoapp.nachbarblickbackend.pipelines.places.measurement.TableResult
 import java.time.Instant
 
 /**

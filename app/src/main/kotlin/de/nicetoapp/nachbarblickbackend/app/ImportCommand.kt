@@ -1,16 +1,16 @@
 package de.nicetoapp.nachbarblickbackend.app
 
-import de.nicetoapp.nachbarblickbackend.app.pipelines.PLACES
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.AreaKey
-import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
-import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
-import de.nicetoapp.nachbarblickbackend.domain.model.SuspiciousImport
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildTables
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportListener
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.ImportOutcome
-import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
-import de.nicetoapp.nachbarblickbackend.domain.usecases.places.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.pipelines.places.PLACES
+import de.nicetoapp.nachbarblickbackend.pipelines.places.RefineAmenities
+import de.nicetoapp.nachbarblickbackend.pipelines.places.RefineScope
+import de.nicetoapp.nachbarblickbackend.pipelines.places.RefinedField
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.BuildTables
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportListener
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportOutcome
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.RunImports
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.SuspiciousImport
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationContext

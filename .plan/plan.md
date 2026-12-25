@@ -3,7 +3,7 @@
 Grundlage: `.doc/spring-uebergabe/` · Stand 23.12.2026
 
 ## Schritt 1: Datenbank + Importe ✅
-- [x] Module `domain`, `adapters`, `app` · Flyway mit `V1__init.sql` (aus der Übergabe, `source_id` jetzt hinten) · Port 8000 · `.env`
+- [x] Module `domain` (gemeinsam mit der API), `pipelines` (von der Quelle bis zur fertigen Tabelle), `app` · Flyway mit `V1__init.sql` (aus der Übergabe, `source_id` jetzt hinten) · Port 8000 · `.env`
 - [x] `RunImports`, Import `areas` (JTS statt `ST_CoverageSimplify`), Import `population`
 - [x] Import `solar_parks` (Freifläche ab 100 kW, Dach ab 1 MW) + `battery_storages` (ab 1 MW, ohne Pumpspeicher), ganz Deutschland
 - [x] Import `amenities` aus OpenStreetMap: 27 Arten, erst Baden-Württemberg (`nachbarblick.osm.region`, später `germany`) · Arten als Enum `AmenityKind` in `domain`, je Quelle ein eigener Parser

@@ -1,0 +1,19 @@
+// Everything from the sources to the finished tables. The API must not use it, it only reads the finished tables
+apply plugin: 'org.jetbrains.kotlin.plugin.spring'
+
+dependencies {
+    implementation project(':domain')
+    implementation 'org.springframework:spring-context'
+    implementation 'org.springframework:spring-jdbc'
+    implementation 'org.springframework:spring-web'
+    implementation 'org.postgresql:postgresql'
+    implementation 'org.slf4j:slf4j-api'
+    implementation 'org.locationtech.jts:jts-core:1.20.0'
+    implementation 'org.xerial:sqlite-jdbc'
+    implementation 'org.openstreetmap.pbf:osmpbf:1.8.0'
+    implementation 'org.apache.commons:commons-csv:1.14.1'
+    implementation 'tools.jackson.core:jackson-databind'
+
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+}

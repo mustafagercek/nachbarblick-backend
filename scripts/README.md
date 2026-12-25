@@ -34,11 +34,20 @@ sources --raw/import.sh--> schema raw --public/refine.sh--> schema public --> ap
 
 ## Where the code is
 
-Start in `app/…/app/pipelines/`: one file for each data set shows its whole way, e.g. `AreasPipeline.kt`. The steps have the same folder names in every layer. What all of them share is one level above.
+| Module | What is in it |
+|---|---|
+| `domain/` | what the pipelines and the API share, e.g. area keys and kinds of places. Later also the logic of the API |
+| `pipelines/` | everything from the sources to the finished tables, and the SQL files of the tables |
+| `app/` | starts everything: the API and the commands behind these scripts |
 
-| Folder | Fills | `domain/usecases/` | `adapters/sources/` and `adapters/database/` |
-|---|---|---|---|
-| `areas/` | `districts`, `municipalities` | `EnoughMunicipalities` | `Vg250AreaSource` → `Vg250Areas` → steps in `adapters/refining/areas/` → `JdbcAreaStore` |
-| `population/` | `population` | `BuildPopulation` | `Vg250PopulationSource` → `JdbcPopulationStore` |
-| `energy/` | `energy_projects`, `wind_turbines`, `solar_parks`, `battery_storages` | `BuildEnergyProjects` | `MastrRegister` → `JdbcEnergyProjectStore` |
-| `places/` | `amenities`, `schools`, `doctors`, `hospitals`, `charging_stations` | `AssemblyLine`, `RefineAmenities` | `Osm…`, `ChargingStationSource`, `HospitalSource` → `JdbcIntake`, `JdbcRefinementStore` |
+`domain` does not know `pipelines`. In `pipelines/` each data set has one folder with everything in it. Start with the file that ends in `Pipeline.kt`,
+it shows the whole way.
+
+| Folder | Start with | Fills |
+|---|---|---|
+| `areas/` | `AreasPipeline` | `districts`, `municipalities` |
+| `population/` | `PopulationPipeline` | `population` |
+| `energy/` | `EnergyPipeline` | `energy_projects`, `wind_turbines`, `solar_parks`, `battery_storages` |
+| `places/` | `PlacesPipeline` | `amenities`, `schools`, `doctors`, `hospitals`, `charging_stations` |
+| `quality/` | `MeasureQuality` | `data/quality-history.csv` |
+| `shared/` | `TablePipeline` | what all of them use: raw tables, downloads |

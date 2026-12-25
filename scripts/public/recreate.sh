@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
 
-migrations=adapters/src/main/resources/db/migration
+migrations=pipelines/src/main/resources/db/migration
 
 # First, so that a mistake does not leave us without tables
 echo "Checking the build ..."

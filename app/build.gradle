@@ -3,7 +3,7 @@ apply plugin: 'org.springframework.boot'
 
 dependencies {
     implementation project(':domain')
-    implementation project(':adapters')
+    implementation project(':pipelines')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'

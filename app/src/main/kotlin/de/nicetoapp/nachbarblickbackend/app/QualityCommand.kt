@@ -1,7 +1,7 @@
 package de.nicetoapp.nachbarblickbackend.app
 
-import de.nicetoapp.nachbarblickbackend.domain.model.QualityChange
-import de.nicetoapp.nachbarblickbackend.domain.usecases.quality.MeasureQuality
+import de.nicetoapp.nachbarblickbackend.pipelines.quality.MeasureQuality
+import de.nicetoapp.nachbarblickbackend.pipelines.quality.QualityChange
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationContext
 

@@ -1,0 +1,52 @@
+package de.nicetoapp.nachbarblickbackend.pipelines.shared
+
+/** Name of the data set that all others refer to */
+const val AREAS = "areas"
+
+sealed interface ImportOutcome {
+    val importer: String
+
+    data class Ok(override val importer: String, val result: ImportResult) : ImportOutcome
+    data class Failed(override val importer: String, val error: Exception) : ImportOutcome
+}
+
+/** Is told about each importer right when it starts and ends */
+interface ImportListener {
+    fun started(importer: String, number: Int, total: Int) {}
+    fun finished(outcome: ImportOutcome, number: Int, total: Int) {}
+}
+
+/** Runs importers one after the other. If one fails, the others still run */
+class RunImports(
+    importers: List<Importer>,
+    private val sources: SourceStore,
+    private val log: ImportRunLog,
+) {
+    // All other data refers to areas
+    private val importers = importers.sortedByDescending { it.name == AREAS }
+
+    /** [only]: names of the importers to run, empty = all. [fresh]: delete their data first, needs [only] */
+    fun run(only: Set<String> = emptySet(), fresh: Boolean = false, listener: ImportListener = object : ImportListener {}): List<ImportOutcome> {
+        val unknown = only - importers.map { it.name }.toSet()
+        require(unknown.isEmpty()) { "Unknown: ${unknown.joinToString()}. There are: ${importers.joinToString { it.name }}" }
+        val chosen = importers.filter { only.isEmpty() || it.name in only }
+        require(!fresh || only.isNotEmpty()) { "Name the importers that should start fresh" }
+        return chosen.mapIndexed { index, importer ->
+            listener.started(importer.name, index + 1, chosen.size)
+            runOne(importer, fresh).also { listener.finished(it, index + 1, chosen.size) }
+        }
+    }
+
+    private fun runOne(importer: Importer, fresh: Boolean): ImportOutcome {
+        sources.save(importer.source)
+        val runId = log.start(importer.name, importer.source)
+        return try {
+            val result = importer.run(fresh && importer.canStartFresh)
+            log.finish(runId, result)
+            ImportOutcome.Ok(importer.name, result)
+        } catch (error: Exception) {
+            log.fail(runId, error.message ?: error.javaClass.simpleName)
+            ImportOutcome.Failed(importer.name, error)
+        }
+    }
+}

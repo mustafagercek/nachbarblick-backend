@@ -1,1 +1,2 @@
+// What the pipelines and the API share, later also the logic of the API. Must not know the pipelines.
 // Plain Kotlin: no Spring, no SQL. Do not add libraries here
