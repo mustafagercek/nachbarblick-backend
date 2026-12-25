@@ -433,3 +433,5 @@ time,commit,table,group,field,total,filled
 2026-12-25T17:07:59,f761b1f-dirty,raw.bnetza_charging_units,,complete,120108,120108
 2026-12-25T17:07:59,f761b1f-dirty,raw.klinikatlas_hospitals,,location,1568,1568
 2026-12-25T17:07:59,f761b1f-dirty,raw.klinikatlas_hospitals,,complete,1568,1568
+2026-12-25T17:42:23,62cffa5-dirty,raw.destatis_municipality_changes,,date,4472,4472
+2026-12-25T17:42:23,62cffa5-dirty,raw.destatis_municipality_changes,,complete,4472,4472
