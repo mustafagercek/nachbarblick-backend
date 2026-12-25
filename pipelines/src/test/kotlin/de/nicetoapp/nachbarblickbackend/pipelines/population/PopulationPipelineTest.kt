@@ -1,7 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.population
 
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
-import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.FakeRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
@@ -17,7 +16,7 @@ class PopulationPipelineTest {
     private class FakePopulationStore(val keys: Set<MunicipalityKey>) : PopulationStore {
         var saved: List<PopulationCount>? = null
         override fun municipalityKeys() = keys
-        override fun save(counts: List<PopulationCount>, source: Source, fresh: Boolean) = ImportResult(counts.size, 0, 0).also { saved = counts }
+        override fun save(counts: List<PopulationCount>, fresh: Boolean) = ImportResult(counts.size, 0, 0).also { saved = counts }
     }
 
     private fun importPopulation(totals: Map<MunicipalityKey, Int?>, store: PopulationStore) =

@@ -2,7 +2,6 @@ package de.nicetoapp.nachbarblickbackend.pipelines.areas
 
 import de.nicetoapp.nachbarblickbackend.domain.model.DistrictKey
 import de.nicetoapp.nachbarblickbackend.domain.model.DistrictStatus
-import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Shape
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.dropTemporary
@@ -15,7 +14,7 @@ class JdbcAreaStore(private val jdbc: JdbcTemplate, private val transaction: Tra
     override fun countMunicipalities(): Int =
         jdbc.queryForObject("SELECT count(*) FROM municipalities", Int::class.java)!!
 
-    override fun save(areas: Areas, source: Source, initialStatus: (DistrictKey) -> DistrictStatus): ImportResult =
+    override fun save(areas: Areas, initialStatus: (DistrictKey) -> DistrictStatus): ImportResult =
         transaction.execute {
             importLog.info("  saving {} districts and {} municipalities", areas.districts.size, areas.municipalities.size)
             jdbc.dropTemporary("fetched_districts", "fetched_municipalities")
@@ -23,14 +22,14 @@ class JdbcAreaStore(private val jdbc: JdbcTemplate, private val transaction: Tra
             stage(
                 "districts", "name, state, district_type, status, area_km2", AREA_SHAPES,
                 areas.districts.map {
-                    listOf(it.key.value, source.id, it.name, it.state, it.type.name.lowercase(),
+                    listOf(it.key.value, it.name, it.state, it.type.name.lowercase(),
                         initialStatus(it.key).name.lowercase(), it.areaKm2) + it.shapes.values()
                 },
             )
             stage(
                 "municipalities", "name, municipality_type, district_key, area_km2, data_date", AREA_SHAPES + "center_point",
                 areas.municipalities.map {
-                    listOf(it.key.value, source.id, it.name, it.type.name.lowercase(), it.key.district.value, it.areaKm2, areas.dataDate) +
+                    listOf(it.key.value, it.name, it.type.name.lowercase(), it.key.district.value, it.areaKm2, areas.dataDate) +
                         it.shapes.values() + it.centerPoint.values()
                 },
             )
@@ -48,11 +47,11 @@ class JdbcAreaStore(private val jdbc: JdbcTemplate, private val transaction: Tra
     private fun stage(table: String, columns: String, shapes: List<String>, rows: List<List<Any?>>) {
         jdbc.execute("CREATE TEMP TABLE fetched_$table (LIKE $table) ON COMMIT DROP")
         val shape = "ST_Transform(ST_GeomFromWKB(?, ?), 4326)"
-        val values = List(columns.split(",").size + 2) { "?" } +
+        val values = List(columns.split(",").size + 1) { "?" } +
             shapes.map { if (it.startsWith("boundary")) "ST_Multi($shape)" else shape }
         jdbc.batchUpdate(
             """
-            INSERT INTO fetched_$table (key, source_id, $columns, ${shapes.joinToString()})
+            INSERT INTO fetched_$table (key, $columns, ${shapes.joinToString()})
             VALUES (${values.joinToString()})
             """,
             rows.map { it.toTypedArray() },
@@ -64,7 +63,7 @@ class JdbcAreaStore(private val jdbc: JdbcTemplate, private val transaction: Tra
     private fun Shape.values() = listOf(wkb, srid)
 
     private fun merge(table: String, ownColumns: List<String>, extra: List<String> = emptyList()): ImportResult {
-        val compared = listOf("source_id") + ownColumns + AREA_SHAPES
+        val compared = ownColumns + AREA_SHAPES
         val inserted = (listOf("key") + compared + extra).joinToString()
         return jdbc.queryForObject(
             """

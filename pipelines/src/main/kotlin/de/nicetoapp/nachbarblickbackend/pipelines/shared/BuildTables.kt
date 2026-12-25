@@ -10,6 +10,19 @@ class BuildTables(private val pipelines: List<TablePipeline<*>>, private val raw
         require(AREAS !in names || ready.any { it.name == AREAS }) { "Everything needs areas, and they are not downloaded yet. Run scripts/raw/import.sh areas first" }
         val missing = (only intersect names) - ready.map { it.name }.toSet()
         require(missing.isEmpty()) { "Not downloaded yet: ${missing.joinToString()}. Run scripts/raw/import.sh first" }
-        return RunImports(ready, sources, log).run(only, fresh, listener)
+        return RunImports(ready, sources, log).run(only, fresh, object : ImportListener by listener {
+            override fun finished(outcome: ImportOutcome, number: Int, total: Int) {
+                if (outcome is ImportOutcome.Ok) saveSources(pipelines.first { it.name == outcome.importer })
+                listener.finished(outcome, number, total)
+            }
+        }).also {
+            val unknown = sources.tablesWithoutSource()
+            if (unknown.isNotEmpty()) importLog.warn("WARNING no source known for: {}. Is it missing in saveTo of its pipeline?", unknown.joinToString())
+        }
+    }
+
+    /** Several pipelines can write to the same table, e.g. energy_projects */
+    private fun saveSources(pipeline: TablePipeline<*>) = pipeline.to.forEach { table ->
+        sources.addToTable(table, pipeline.source, pipelines.filter { table in it.to }.map { it.source.id }.toSet())
     }
 }

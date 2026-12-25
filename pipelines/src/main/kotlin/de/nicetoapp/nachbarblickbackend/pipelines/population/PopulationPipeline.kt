@@ -39,4 +39,4 @@ internal fun populationTable(raw: RawStore, store: PopulationStore, interpreter:
     .check(CompleteYears(store))
     .refine(LeaveOutFormerMunicipalities(store))
     .build(CountPerYear)
-    .saveTo("population") { counts, fresh -> store.save(counts, VG250_EW, fresh) }
+    .saveTo("population") { counts, fresh -> store.save(counts, fresh) }

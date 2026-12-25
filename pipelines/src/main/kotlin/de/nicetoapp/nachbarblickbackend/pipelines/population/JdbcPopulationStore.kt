@@ -1,7 +1,6 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.population
 
 import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
-import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.dropTemporary
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.importLog
@@ -19,10 +18,10 @@ class JdbcPopulationStore(
     override fun municipalityKeys(): Set<MunicipalityKey> =
         jdbc.queryForList("SELECT key FROM municipalities", String::class.java).map { MunicipalityKey(it!!) }.toSet()
 
-    override fun save(counts: List<PopulationCount>, source: Source, fresh: Boolean): ImportResult = transaction.execute {
+    override fun save(counts: List<PopulationCount>, fresh: Boolean): ImportResult = transaction.execute {
         importLog.info("  saving {} numbers", counts.size)
         jdbc.dropTemporary("fetched")
-        if (fresh) jdbc.update("DELETE FROM population WHERE source_id = ?", source.id)
+        if (fresh) jdbc.update("DELETE FROM population")
         jdbc.execute("CREATE TEMP TABLE fetched (municipality_key char(8), date date, total integer) ON COMMIT DROP")
         // Almost 200,000 rows: COPY is much faster than INSERT
         val rows = counts.joinToString("") { "${it.municipality.value}\t${it.date}\t${it.total}\n" }
@@ -33,18 +32,17 @@ class JdbcPopulationStore(
         jdbc.queryForObject(
             """
             WITH saved AS (
-                INSERT INTO population AS p (municipality_key, date, total, source_id)
-                SELECT municipality_key, date, total, ? FROM fetched
-                ON CONFLICT (municipality_key, date) DO UPDATE SET total = excluded.total, source_id = excluded.source_id
-                WHERE (p.total, p.source_id) IS DISTINCT FROM (excluded.total, excluded.source_id)
+                INSERT INTO population AS p (municipality_key, date, total)
+                SELECT municipality_key, date, total FROM fetched
+                ON CONFLICT (municipality_key, date) DO UPDATE SET total = excluded.total
+                WHERE p.total <> excluded.total
                 RETURNING xmax = 0 AS is_new)
             SELECT count(*) FILTER (WHERE is_new) AS new, count(*) FILTER (WHERE NOT is_new) AS changed,
-                (SELECT count(*) FROM population p WHERE source_id = ? AND NOT EXISTS (
+                (SELECT count(*) FROM population p WHERE NOT EXISTS (
                     SELECT FROM fetched f WHERE f.municipality_key = p.municipality_key AND f.date = p.date)) AS missing
             FROM saved
             """,
             { row, _ -> ImportResult(row.getInt("new"), row.getInt("changed"), row.getInt("missing")) },
-            source.id, source.id,
         )
     }
 }

@@ -98,7 +98,7 @@ class ImportStoresTest {
 
     @BeforeEach
     fun clean() {
-        jdbc.execute("TRUNCATE sources, raw.bkg_areas, raw.osm_places, raw.bnetza_charging_units, raw.klinikatlas_hospitals CASCADE")
+        jdbc.execute("TRUNCATE sources, districts, raw.bkg_areas, raw.osm_places, raw.bnetza_charging_units, raw.klinikatlas_hospitals CASCADE")
         JdbcSourceStore(JdbcClient.create(jdbc)).save(source)
     }
 
@@ -114,7 +114,7 @@ class ImportStoresTest {
         names.mapIndexed { i, name -> MunicipalityData(MunicipalityKey("0813600$i"), name, type, "5.123".toBigDecimal(), shapes(580_000 + i * 1000), shapes(580_000 + i * 1000).labelPoint!!) },
     )
 
-    private fun save(areas: Areas) = areaStore.save(areas, source) { DistrictStatus.ACTIVE }.let { Triple(it.new, it.changed, it.missing) }
+    private fun save(areas: Areas) = areaStore.save(areas) { DistrictStatus.ACTIVE }.let { Triple(it.new, it.changed, it.missing) }
 
     @Test
     fun `areas write only what changed, delete nothing and keep the status`() {
@@ -145,7 +145,7 @@ class ImportStoresTest {
         val (a, b) = listOf("08136000", "08136001").map(::MunicipalityKey)
         assertEquals(setOf(a, b), populationStore.municipalityKeys())
         fun save(vararg counts: Pair<MunicipalityKey, Int>) =
-            populationStore.save(counts.map { PopulationCount(it.first, date, it.second) }, source).let { Triple(it.new, it.changed, it.missing) }
+            populationStore.save(counts.map { PopulationCount(it.first, date, it.second) }).let { Triple(it.new, it.changed, it.missing) }
         assertEquals(Triple(2, 0, 0), save(a to 10, b to 20))
         assertEquals(Triple(0, 0, 0), save(a to 10, b to 20))
         assertEquals(Triple(0, 1, 1), save(a to 11))
@@ -207,9 +207,9 @@ class ImportStoresTest {
         val a = MunicipalityKey("08136000")
         transaction.execute { all ->
             repeat(2) {
-                JdbcAreaStore(jdbc, nested).save(areas("A", "B"), source) { DistrictStatus.ACTIVE }
-                JdbcPopulationStore(jdbc, nested).save(listOf(PopulationCount(a, date, 1)), source)
-                assertThrows<DataAccessException> { JdbcPopulationStore(jdbc, nested).save(listOf(PopulationCount(MunicipalityKey("09999001"), date, 1)), source) }
+                JdbcAreaStore(jdbc, nested).save(areas("A", "B")) { DistrictStatus.ACTIVE }
+                JdbcPopulationStore(jdbc, nested).save(listOf(PopulationCount(a, date, 1)))
+                assertThrows<DataAccessException> { JdbcPopulationStore(jdbc, nested).save(listOf(PopulationCount(MunicipalityKey("09999001"), date, 1))) }
                 windProjectStore(jdbc, nested).save(listOf(project("w", turbine("1")).copy(municipality = a)), source)
                 solarProjectStore(jdbc, nested).save(emptyList(), source)
             }
@@ -223,16 +223,16 @@ class ImportStoresTest {
     fun `fresh replaces everything, but an error keeps the old data`() {
         save(areas("A", "B"))
         val a = MunicipalityKey("08136000")
-        populationStore.save(listOf(PopulationCount(a, date, 1)), source)
+        populationStore.save(listOf(PopulationCount(a, date, 1)))
         save(project("old", turbine("1")))
 
         val unknown = MunicipalityKey("09999001")
-        assertThrows<DataAccessException> { populationStore.save(listOf(PopulationCount(unknown, date, 1)), source, fresh = true) }
+        assertThrows<DataAccessException> { populationStore.save(listOf(PopulationCount(unknown, date, 1)), fresh = true) }
         assertThrows<DataAccessException> { windStore.save(listOf(project("x").copy(municipality = unknown)), source, fresh = true) }
         assertEquals(1, windStore.count())
         assertEquals(1, jdbc.queryForObject("SELECT total FROM population", Int::class.java))
 
-        assertEquals(ImportResult(1, 0, 0), populationStore.save(listOf(PopulationCount(a, date.minusYears(1), 2)), source, fresh = true))
+        assertEquals(ImportResult(1, 0, 0), populationStore.save(listOf(PopulationCount(a, date.minusYears(1), 2)), fresh = true))
         assertEquals(ImportResult(1, 0, 0), windStore.save(listOf(project("new", turbine("1"))), source, fresh = true))
         assertEquals(listOf("new"), jdbc.queryForList("SELECT external_id FROM energy_projects", String::class.java))
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM population", Int::class.java))
@@ -300,11 +300,30 @@ class ImportStoresTest {
         assertEquals(listOf("n1 bakery 08136001 Neu", "w1 school 08136000 Neu"), places().map { it!!.substringAfter(' ') }.sorted())
 
         // After scripts/public/clear.sh the raw data is enough, also for the source itself
-        jdbc.execute("TRUNCATE sources CASCADE")
-        val areaSource = source.copy(id = "areas").also(JdbcSourceStore(JdbcClient.create(jdbc))::save)
-        areaStore.save(areas("A", "B"), areaSource) { DistrictStatus.ACTIVE }
+        jdbc.execute("TRUNCATE sources, districts CASCADE")
+        areaStore.save(areas("A", "B")) { DistrictStatus.ACTIVE }
         refine()
         assertEquals(listOf("n1 bakery 08136001 Neu", "w1 school 08136000 Neu"), places().map { it!!.substringAfter(' ') }.sorted())
+        // Only views that have places
+        assertEquals(listOf("amenities osm", "schools osm"), tableSources())
+    }
+
+    private fun tableSources() = jdbc.queryForList("SELECT table_name || ' ' || source_id FROM table_sources ORDER BY 1", String::class.java)
+
+    @Test
+    fun `a table can have several sources, old ones are forgotten`() {
+        val store = JdbcSourceStore(JdbcClient.create(jdbc))
+        val (a, b, c) = listOf("a", "b", "c").map { source.copy(id = it).also(store::save) }
+        listOf(a, b, b).forEach { store.addToTable("population", it, setOf("a", "b")) }
+        store.addToTable("districts", a, setOf("a"))
+        assertEquals(listOf("districts a", "population a", "population b"), tableSources())
+        store.addToTable("population", c, setOf("b", "c"))
+        assertEquals(listOf("districts a", "population b", "population c"), tableSources())
+        save(areas("A"))
+        assertEquals(listOf("municipalities"), store.tablesWithoutSource())
+        store.addToTable("municipalities", a, setOf("a"))
+        assertEquals(emptyList<String>(), store.tablesWithoutSource())
+        assertThrows<DataAccessException> { store.addToTable("population", source.copy(id = "unknown"), setOf("b", "c", "unknown")) }
     }
 
     @Test

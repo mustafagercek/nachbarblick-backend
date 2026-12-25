@@ -64,7 +64,7 @@ private class JdbcEnergyProjectStore<D>(
         }
 
     private fun deleteAll(source: Source) {
-        jdbc.update("DELETE FROM $table WHERE source_id = ?", source.id)
+        jdbc.update("DELETE FROM $table WHERE energy_project_id IN (SELECT id FROM energy_projects WHERE source_id = ?)", source.id)
         jdbc.update("DELETE FROM energy_projects WHERE source_id = ? AND type = ?", source.id, type)
     }
 
@@ -133,7 +133,8 @@ private class JdbcEnergyProjectStore<D>(
         jdbc.update(
             """
             UPDATE $table SET missing_since = now()
-            WHERE source_id = ? AND missing_since IS NULL AND external_id NOT IN (SELECT external_id FROM fetched_plants)
+            WHERE energy_project_id IN (SELECT id FROM energy_projects WHERE source_id = ?)
+                AND missing_since IS NULL AND external_id NOT IN (SELECT external_id FROM fetched_plants)
             """,
             source.id,
         )
@@ -158,12 +159,11 @@ private class JdbcEnergyProjectStore<D>(
     private fun writePlants(source: Source) {
         jdbc.update(
             """
-            INSERT INTO $table (source_id, external_id, energy_project_id, ${plantColumns.joinToString()})
-            SELECT p.source_id, f.external_id, p.id, ${plantColumns.joinToString { "f.$it" }}
+            INSERT INTO $table (external_id, energy_project_id, ${plantColumns.joinToString()})
+            SELECT f.external_id, p.id, ${plantColumns.joinToString { "f.$it" }}
             FROM fetched_plants f JOIN energy_projects p ON p.source_id = ? AND p.external_id = f.project
             WHERE f.project IN (SELECT external_id FROM differing)
-            ON CONFLICT (external_id) DO UPDATE SET source_id = excluded.source_id,
-                energy_project_id = excluded.energy_project_id,
+            ON CONFLICT (external_id) DO UPDATE SET energy_project_id = excluded.energy_project_id,
                 ${plantColumns.joinToString { "$it = excluded.$it" }}, missing_since = NULL
             """,
             source.id,

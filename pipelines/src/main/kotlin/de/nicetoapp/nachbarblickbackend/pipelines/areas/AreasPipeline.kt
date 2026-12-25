@@ -35,5 +35,5 @@ class AreasPipeline {
         .interpret(Vg250Areas)
         .refine(SimplifyBoundaries, SetLabelPoints)
         .check(EnoughMunicipalities(store))
-        .saveTo("districts", "municipalities", canStartFresh = false) { areas, _ -> store.save(areas, source.source, ::initialStatus) }
+        .saveTo("districts", "municipalities", canStartFresh = false) { areas, _ -> store.save(areas, ::initialStatus) }
 }

@@ -59,7 +59,7 @@ class NachbarblickBackendApplicationTests {
     fun `starts, creates all tables and knows the importers`() {
         val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
             .query(Int::class.java).single()
-        assertEquals(29, tables)
+        assertEquals(30, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
         assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
         assertEquals(BUILT_TABLES, buildTables.names)
@@ -81,7 +81,7 @@ class NachbarblickBackendApplicationTests {
         val ok = dryRun(context) {
             transaction.execute {
                 jdbc.sql("INSERT INTO sources VALUES ('s', 's', 's', 's', 's')").update()
-                jdbc.sql("INSERT INTO districts (key, name, state, source_id) VALUES ('08136', 'A', 'BW', 's')").update()
+                jdbc.sql("INSERT INTO districts (key, name, state) VALUES ('08136', 'A', 'BW')").update()
             }
             assertThrows<DataAccessException> { transaction.execute { jdbc.sql("INSERT INTO districts (key) VALUES ('x')").update() } }
             districts() == 1

@@ -44,6 +44,12 @@ interface RawStore {
 
 interface SourceStore {
     fun save(source: Source)
+
+    /** The finished [table] is made of [source] now, too. [all]: ids of all sources it may have, others are forgotten */
+    fun addToTable(table: String, source: Source, all: Set<String>)
+
+    /** Finished tables that have data, but nobody said from where. Mostly forgotten in saveTo of a pipeline */
+    fun tablesWithoutSource(): List<String>
 }
 
 /** Record of every import: when, and with what result */

@@ -1,13 +1,20 @@
 -- All tables. Can run again at any time, creates only what is missing (does not change existing tables)
 CREATE EXTENSION IF NOT EXISTS postgis;
 
--- Every table we import into has a source_id that points here
+-- Which finished table uses which source: table_sources. Only where the id of the source tells the rows apart, a table also has a source_id
 CREATE TABLE IF NOT EXISTS sources (
     id           text PRIMARY KEY,
     name         text NOT NULL,
     url          text NOT NULL,
     license      text NOT NULL,  -- e.g. dl-de/by-2-0
     attribution  text NOT NULL   -- credit we have to show
+);
+
+-- All sources a finished table or view is made of, for the credits. Filled by the pipelines
+CREATE TABLE IF NOT EXISTS table_sources (
+    table_name  text NOT NULL,
+    source_id   text NOT NULL REFERENCES sources(id),
+    PRIMARY KEY (table_name, source_id)
 );
 
 CREATE TABLE IF NOT EXISTS districts (
@@ -19,8 +26,7 @@ CREATE TABLE IF NOT EXISTS districts (
     area_km2             numeric(10,2),
     label_point          geometry(Point, 4326),
     boundary             geometry(MultiPolygon, 4326),
-    boundary_simplified  geometry(MultiPolygon, 4326),
-    source_id            text NOT NULL REFERENCES sources(id)
+    boundary_simplified  geometry(MultiPolygon, 4326)
 );
 
 CREATE TABLE IF NOT EXISTS municipalities (
@@ -34,7 +40,6 @@ CREATE TABLE IF NOT EXISTS municipalities (
     center_point         geometry(Point, 4326),  -- set by the source, in the main place
     boundary             geometry(MultiPolygon, 4326),
     boundary_simplified  geometry(MultiPolygon, 4326),
-    source_id            text NOT NULL REFERENCES sources(id),
     CHECK (left(key, 5) = district_key)
 );
 CREATE INDEX IF NOT EXISTS municipalities_district_idx     ON municipalities (district_key);
@@ -100,8 +105,7 @@ CREATE TABLE IF NOT EXISTS wind_turbines (
     hub_height_m      float8,
     rotor_diameter_m  float8,
     power_mw          float8,
-    missing_since     timestamptz,
-    source_id         text NOT NULL REFERENCES sources(id)
+    missing_since     timestamptz
 );
 CREATE INDEX IF NOT EXISTS wind_turbines_project_idx   ON wind_turbines (energy_project_id);
 CREATE INDEX IF NOT EXISTS wind_turbines_municipality_idx ON wind_turbines (municipality_key);
@@ -112,7 +116,6 @@ CREATE TABLE IF NOT EXISTS population (
     municipality_key  char(8) NOT NULL REFERENCES municipalities(key),
     date              date NOT NULL,
     total             integer NOT NULL CHECK (total >= 0),
-    source_id         text NOT NULL REFERENCES sources(id),
     PRIMARY KEY (municipality_key, date)
 );
 
@@ -124,7 +127,6 @@ CREATE TABLE IF NOT EXISTS broadband_coverage (
     gigabit_percent    float8 CHECK (gigabit_percent BETWEEN 0 AND 100),
     mbit_100_percent   float8 CHECK (mbit_100_percent BETWEEN 0 AND 100),
     mobile_5g_percent  float8 CHECK (mobile_5g_percent BETWEEN 0 AND 100),
-    source_id          text NOT NULL REFERENCES sources(id),
     PRIMARY KEY (municipality_key, date)
 );
 
@@ -136,8 +138,7 @@ CREATE TABLE IF NOT EXISTS solar_parks (
     kind               text CHECK (kind IN ('open_land','roof')),
     power_mw           float8,
     area_ha            float8,
-    missing_since      timestamptz,
-    source_id          text NOT NULL REFERENCES sources(id)
+    missing_since      timestamptz
 );
 CREATE INDEX IF NOT EXISTS solar_parks_project_idx   ON solar_parks (energy_project_id);
 CREATE INDEX IF NOT EXISTS solar_parks_municipality_idx ON solar_parks (municipality_key);
@@ -150,8 +151,7 @@ CREATE TABLE IF NOT EXISTS battery_storages (
     location           geometry(Point, 4326),  -- empty = unknown
     power_mw           float8,
     capacity_mwh       float8,
-    missing_since      timestamptz,
-    source_id          text NOT NULL REFERENCES sources(id)
+    missing_since      timestamptz
 );
 CREATE INDEX IF NOT EXISTS battery_storages_project_idx   ON battery_storages (energy_project_id);
 CREATE INDEX IF NOT EXISTS battery_storages_municipality_idx ON battery_storages (municipality_key);
@@ -315,7 +315,6 @@ CREATE TABLE IF NOT EXISTS public_transport_connections (
     mode                    text NOT NULL CHECK (mode IN ('bus','tram','train')),
     line                    text NOT NULL,
     departures_per_weekday  integer NOT NULL CHECK (departures_per_weekday >= 0),
-    source_id               text NOT NULL REFERENCES sources(id),
     PRIMARY KEY (from_station_id, to_station_id, mode, line),
     CHECK (from_station_id <> to_station_id)
 );

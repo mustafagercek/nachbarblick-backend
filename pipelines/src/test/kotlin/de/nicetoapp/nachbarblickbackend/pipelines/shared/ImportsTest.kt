@@ -28,6 +28,8 @@ class ImportsTest {
     private val calls = mutableListOf<String>()
     private val sources = object : SourceStore {
         override fun save(source: Source) { calls += "source" }
+        override fun addToTable(table: String, source: Source, all: Set<String>) { calls += "$table from ${source.id} of $all" }
+        override fun tablesWithoutSource() = emptyList<String>()
     }
     private val log = object : ImportRunLog {
         override fun start(importer: String, source: Source) = 1.also { calls += "start $importer" }
@@ -85,7 +87,7 @@ class ImportsTest {
     private class FakeAreaStore(val known: Int) : AreaStore {
         var statuses: List<DistrictStatus>? = null
         override fun countMunicipalities() = known
-        override fun save(areas: Areas, source: Source, initialStatus: (DistrictKey) -> DistrictStatus) =
+        override fun save(areas: Areas, initialStatus: (DistrictKey) -> DistrictStatus) =
             ImportResult(0, 0, 0).also { statuses = areas.districts.map { initialStatus(it.key) } }
     }
 
@@ -98,7 +100,7 @@ class ImportsTest {
     private fun importAreas(fetched: Int, store: AreaStore) = TablePipeline.from("raw.a", AREAS, source, FakeRaw())
         .interpret { areas(fetched) }
         .check(EnoughMunicipalities(store))
-        .saveTo("districts") { areas, _ -> store.save(areas, source, ::initialStatus) }
+        .saveTo("districts") { areas, _ -> store.save(areas, ::initialStatus) }
 
     @Test
     fun `areas stop below 90 percent and activate only the pilot district`() {
@@ -167,6 +169,15 @@ class ImportsTest {
         assertThrows<IllegalArgumentException> { BuildTables(steps, FakeRaw(mapOf("raw.p" to 1, "raw.w" to 1, "raw.a" to 0)), sources, log).run() }
         assertEquals(emptyList<String>(), calls)
         assertThrows<IllegalArgumentException> { build.run(setOf("typo")) }
+    }
+
+    @Test
+    fun `a table knows all its sources, but only if it was built`() {
+        fun pipeline(name: String, id: String, vararg to: String, works: Boolean = true) =
+            TablePipeline.from("raw.$name", name, source.copy(id = id), FakeRaw(mapOf("raw.$name" to 1))).interpret { it }.saveTo(*to) { _, _ -> if (works) ImportResult(1, 0, 0) else error("broken") }
+        val steps = listOf(pipeline("wind", "a", "projects", "turbines"), pipeline("solar", "b", "projects", "parks", works = false))
+        BuildTables(steps, FakeRaw(mapOf("raw.wind" to 1, "raw.solar" to 1)), sources, log).run()
+        assertEquals(listOf("projects from a of [a, b]", "turbines from a of [a]"), calls.filter { " from " in it })
     }
 
     @Test
