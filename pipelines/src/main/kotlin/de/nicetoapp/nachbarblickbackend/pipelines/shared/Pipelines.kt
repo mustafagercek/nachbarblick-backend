@@ -37,6 +37,9 @@ interface PipelineBuilder<in T, out R> {
     val name: String
 
     fun build(data: T, report: PipelineReport): R
+
+    /** The same as [PipelineStep.check] */
+    fun check(before: T, after: @UnsafeVariance R, effect: StepEffect) {}
 }
 
 /** Looks at the data as it is at this point of the pipeline */

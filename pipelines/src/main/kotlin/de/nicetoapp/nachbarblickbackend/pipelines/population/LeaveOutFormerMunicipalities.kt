@@ -2,6 +2,8 @@ package de.nicetoapp.nachbarblickbackend.pipelines.population
 
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
+import java.util.Locale
 
 /**
  * Keeps only municipalities that still exist, there is no boundary for the others.
@@ -16,5 +18,17 @@ class LeaveOutFormerMunicipalities(private val store: PopulationStore) : Pipelin
         val former = data.flatMap { it.totals.keys }.toSet() - today
         report.note("${former.size} former municipalities left out")
         return data.map { it.copy(totals = it.totals.filterKeys(today::contains)) }
+    }
+
+    override fun check(before: List<PopulationYear>, after: List<PopulationYear>, effect: StepEffect) {
+        val lost = before.zip(after) { all, kept -> all.date.year to if (all.residents == 0L) 0.0 else 100 - 100.0 * kept.residents / all.residents }
+        fun text(years: List<Pair<Int, Double>>) = years.joinToString { (year, percent) -> "$year ${String.format(Locale.ROOT, "%.2f", percent)} %" }
+        effect.show("residents left out: ${text(lost)}")
+        val tooMany = lost.filter { it.second > MAX_LOST_PERCENT }
+        if (tooMany.isNotEmpty()) effect.warn("more than $MAX_LOST_PERCENT % of the residents are missing in ${tooMany.size} years: ${text(tooMany)}")
+    }
+
+    private companion object {
+        const val MAX_LOST_PERCENT = 1.0
     }
 }
