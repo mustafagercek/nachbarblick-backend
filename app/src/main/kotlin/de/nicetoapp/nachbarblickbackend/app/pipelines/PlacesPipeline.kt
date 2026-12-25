@@ -1,14 +1,21 @@
-package de.nicetoapp.nachbarblickbackend.app
+package de.nicetoapp.nachbarblickbackend.app.pipelines
 
+import de.nicetoapp.nachbarblickbackend.adapters.database.JdbcRawStore
 import de.nicetoapp.nachbarblickbackend.adapters.database.places.JdbcIntake
 import de.nicetoapp.nachbarblickbackend.adapters.database.places.JdbcRefinementStore
-import de.nicetoapp.nachbarblickbackend.adapters.sources.places.CorrectionsFromFile
 import de.nicetoapp.nachbarblickbackend.adapters.sources.places.CHARGING_REGISTER
+import de.nicetoapp.nachbarblickbackend.adapters.sources.places.ChargingStationSource
+import de.nicetoapp.nachbarblickbackend.adapters.sources.places.CorrectionsFromFile
 import de.nicetoapp.nachbarblickbackend.adapters.sources.places.HOSPITAL_ATLAS
+import de.nicetoapp.nachbarblickbackend.adapters.sources.places.HospitalSource
 import de.nicetoapp.nachbarblickbackend.adapters.sources.places.OSM
+import de.nicetoapp.nachbarblickbackend.adapters.sources.places.OsmAmenitySource
+import de.nicetoapp.nachbarblickbackend.adapters.sources.places.OsmRegion
+import de.nicetoapp.nachbarblickbackend.adapters.util.Downloads
 import de.nicetoapp.nachbarblickbackend.domain.model.AmenityKind
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.ports.AmenitySource
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.AssemblyLine
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.CheckSteps
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.RefineAmenities
@@ -24,12 +31,39 @@ import de.nicetoapp.nachbarblickbackend.domain.usecases.places.resolution.MergeN
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.annotation.Order
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.support.TransactionTemplate
 import java.nio.file.Path
+import java.time.Duration
 
+/**
+ * ```
+ * OpenStreetMap       -> raw.osm_places            -> one assembly line for each kind: -> amenities, schools, doctors
+ * Ladesäulenregister  -> raw.bnetza_charging_units    intake, clean, enrich, resolve,  -> charging_stations
+ * Bundes-Klinik-Atlas -> raw.klinikatlas_hospitals    corrections by hand              -> hospitals
+ * ```
+ * The finished tables are views on the intake and the findings of the steps, see R__refined.sql.
+ */
 @Configuration
-class RefiningConfiguration {
+class PlacesPipeline {
+    private val downloads = Downloads()
+
+    @Bean
+    fun osmSource(@Value("\${nachbarblick.osm.region}") region: OsmRegion) = OsmAmenitySource(Downloads(readTimeout = Duration.ofHours(1)), region)
+
+    @Bean
+    fun chargingStationSource() = ChargingStationSource(downloads)
+
+    @Bean
+    fun hospitalSource() = HospitalSource(downloads)
+
+    @Bean
+    @Order(4)
+    fun places(osm: OsmAmenitySource, chargingStations: ChargingStationSource, hospitals: HospitalSource, raw: JdbcRawStore) = Pipeline(
+        downloads = listOf(DownloadRaw(PLACES_OSM, osm, raw), DownloadRaw(PLACES_CHARGING, chargingStations, raw), DownloadRaw(PLACES_HOSPITALS, hospitals, raw)),
+    )
+
     /** The intake uses all sources of places there are */
     @Bean
     fun refinementStore(jdbc: JdbcTemplate, transaction: TransactionTemplate, sources: List<AmenitySource>) =
@@ -65,3 +99,10 @@ class RefiningConfiguration {
         return RefinementPlan(lines + others, listOf(CorrectionsFromFile(corrections)))
     }
 }
+
+private const val PLACES_OSM = "amenities"
+private const val PLACES_CHARGING = "charging_stations"
+private const val PLACES_HOSPITALS = "hospitals"
+
+/** The downloads that places are made from */
+internal val PLACES = setOf(PLACES_OSM, PLACES_CHARGING, PLACES_HOSPITALS)

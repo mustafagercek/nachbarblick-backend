@@ -34,7 +34,7 @@ sources --raw/import.sh--> schema raw --public/refine.sh--> schema public --> ap
 
 ## Where the code is
 
-The same folder names in every layer. What all of them share is one level above.
+Start in `app/…/app/pipelines/`: one file for each data set shows its whole way, e.g. `AreasPipeline.kt`. The steps have the same folder names in every layer. What all of them share is one level above.
 
 | Folder | Fills | `domain/usecases/` | `adapters/sources/` and `adapters/database/` |
 |---|---|---|---|

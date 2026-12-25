@@ -8,6 +8,7 @@ import de.nicetoapp.nachbarblickbackend.domain.model.QualityValue
 import de.nicetoapp.nachbarblickbackend.domain.model.RefineScope
 import de.nicetoapp.nachbarblickbackend.domain.model.RefinedField
 import de.nicetoapp.nachbarblickbackend.domain.model.Stage
+import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.BuildTables
 import de.nicetoapp.nachbarblickbackend.domain.usecases.imports.RunImports
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.LineOverview
 import de.nicetoapp.nachbarblickbackend.domain.usecases.places.StationOverview
@@ -38,6 +39,9 @@ class NachbarblickBackendApplicationTests {
     @Autowired
     lateinit var runImports: RunImports
 
+    @Autowired
+    lateinit var buildTables: BuildTables
+
     @Test
     fun `starts, creates all tables and knows the importers`() {
         val tables = jdbc.sql("SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'raw') AND tablename NOT IN ('spatial_ref_sys', 'flyway_schema_history')")
@@ -45,6 +49,7 @@ class NachbarblickBackendApplicationTests {
         assertEquals(29, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
         assertEquals("Unknown: typo. There are: areas, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
+        assertEquals(BUILT_TABLES, buildTables.names)
     }
 
     @Test
