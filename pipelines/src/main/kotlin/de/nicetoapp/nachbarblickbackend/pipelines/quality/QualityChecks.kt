@@ -37,7 +37,6 @@ internal val QUALITY_CHECKS: List<QualityCheck> = run {
                 neededIf = "municipality_type <> 'unincorporated'",
             ),
         ),
-        QualityCheck("population", QualityField("average_age")),
         QualityCheck(
             "broadband_coverage", QualityField("fiber_percent"), QualityField("gigabit_percent"), QualityField("mbit_100_percent"),
             QualityField("mobile_5g_percent"),
@@ -72,5 +71,5 @@ internal val QUALITY_CHECKS: List<QualityCheck> = run {
     )
 }
 
-/** Only about how we import and refine, nothing the app shows. */
-internal val NOT_MEASURED = setOf("sources", "source_coverage", "import_runs", "import_issues", "amenity_refinements", "flyway_schema_history", "spatial_ref_sys")
+/** Only about how we import and refine, nothing the app shows. And population: a row always has its number, missing ones are measured with the municipalities */
+internal val NOT_MEASURED = setOf("population", "sources", "source_coverage", "import_runs", "import_issues", "amenity_refinements", "flyway_schema_history", "spatial_ref_sys")

@@ -39,7 +39,7 @@ Reihenfolge: erst Bild, dann Änderungen direkt in `V1__init.sql` + `scripts/pub
 - [ ] Beschlossene Änderungen in `V1__init.sql` eintragen, Bild und Datenbank vergleichen
 
 **Zu entscheiden (mit Vorschlag)**
-- `population.average_age` braucht eine andere Quelle → Spalte weglassen, später eigene Tabelle
+- Durchschnittsalter: Spalte `population.average_age` ist entfernt, braucht eine andere Quelle → später eigene Tabelle
 - Tabellen ohne Import (Internet, Haltestellen, Bebauungspläne) → sind mit `V1` leer angelegt · so lassen
 
 **Fertig, wenn** Bild und Datenbank übereinstimmen

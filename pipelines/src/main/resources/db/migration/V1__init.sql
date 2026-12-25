@@ -112,7 +112,6 @@ CREATE TABLE IF NOT EXISTS population (
     municipality_key  char(8) NOT NULL REFERENCES municipalities(key),
     date              date NOT NULL,
     total             integer NOT NULL CHECK (total >= 0),
-    average_age       float8,
     source_id         text NOT NULL REFERENCES sources(id),
     PRIMARY KEY (municipality_key, date)
 );
