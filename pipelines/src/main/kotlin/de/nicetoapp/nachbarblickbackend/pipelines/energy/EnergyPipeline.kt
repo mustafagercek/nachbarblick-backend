@@ -2,7 +2,10 @@ package de.nicetoapp.nachbarblickbackend.pipelines.energy
 
 import de.nicetoapp.nachbarblickbackend.domain.model.SolarKind
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.AreaDistances
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.DESTATIS_CHANGES
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.DestatisChanges
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.JdbcAreaDistances
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.MunicipalityChange
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Interpreter
@@ -21,9 +24,10 @@ import java.time.Duration
 
 /**
  * ```
- * Marktstammdatenregister -> raw.mastr_wind_turbines    -> only large plants, drop unknown municipalities, -> energy_projects, wind_turbines
- *                         -> raw.mastr_solar_parks         remove wrong locations,                         -> energy_projects, solar_parks
- *                         -> raw.mastr_battery_storages    group into projects                             -> energy_projects, battery_storages
+ * Marktstammdatenregister -> raw.mastr_wind_turbines    -> only large plants, move to today's municipality, -> energy_projects, wind_turbines
+ *                         -> raw.mastr_solar_parks         drop unknown municipalities,                  -> energy_projects, solar_parks
+ *                         -> raw.mastr_battery_storages    remove wrong locations, group into projects   -> energy_projects, battery_storages
+ * Destatis                -> raw.destatis_municipality_changes (for today's municipality)
  * ```
  */
 @Configuration
@@ -51,11 +55,15 @@ class EnergyPipeline {
 /** On land. Those at sea have no municipality */
 internal fun windTurbinesTable(
     raw: RawStore, interpreter: Interpreter<RegisterExtract<WindDetails>>, distances: AreaDistances, store: EnergyProjectStore<WindDetails>,
+    changes: Interpreter<List<MunicipalityChange>> = DestatisChanges,
 ) = TablePipeline
     .from("raw.mastr_wind_turbines", "wind_turbines", MASTR, raw, ::logStep)
     .needs("municipalities")
     .interpret(interpreter)
-    .refine(OnlyLargePlants { 0.1 }, DropUnknownMunicipalities(distances), RemoveWrongLocations(distances))
+    .refine(OnlyLargePlants { 0.1 })
+    .and("raw.destatis_municipality_changes", DESTATIS_CHANGES, changes, ::PlantsAndChanges)
+    .build(MoveToTodaysMunicipality(distances))
+    .refine(DropUnknownMunicipalities(distances), RemoveWrongLocations(distances))
     .build(GroupIntoWindParks)
     .check(EnoughProjects(store))
     .saveTo("energy_projects", "wind_turbines") { projects, fresh -> store.save(projects, MASTR, fresh) }
@@ -63,6 +71,7 @@ internal fun windTurbinesTable(
 /** On open land, and only very large ones on roofs */
 internal fun solarParksTable(
     raw: RawStore, interpreter: Interpreter<RegisterExtract<SolarDetails>>, distances: AreaDistances, store: EnergyProjectStore<SolarDetails>,
+    changes: Interpreter<List<MunicipalityChange>> = DestatisChanges,
 ) = TablePipeline
     .from("raw.mastr_solar_parks", "solar_parks", MASTR, raw, ::logStep)
     .needs("municipalities")
@@ -74,19 +83,25 @@ internal fun solarParksTable(
                 SolarKind.ROOF -> 1.0
             }
         },
-        DropUnknownMunicipalities(distances), RemoveWrongLocations(distances),
     )
+    .and("raw.destatis_municipality_changes", DESTATIS_CHANGES, changes, ::PlantsAndChanges)
+    .build(MoveToTodaysMunicipality(distances))
+    .refine(DropUnknownMunicipalities(distances), RemoveWrongLocations(distances))
     .build(GroupIntoSolarParks)
     .check(EnoughProjects(store))
     .saveTo("energy_projects", "solar_parks") { projects, fresh -> store.save(projects, MASTR, fresh) }
 
 internal fun batteryStoragesTable(
     raw: RawStore, interpreter: Interpreter<RegisterExtract<StorageDetails>>, distances: AreaDistances, store: EnergyProjectStore<StorageDetails>,
+    changes: Interpreter<List<MunicipalityChange>> = DestatisChanges,
 ) = TablePipeline
     .from("raw.mastr_battery_storages", "battery_storages", MASTR, raw, ::logStep)
     .needs("municipalities")
     .interpret(interpreter)
-    .refine(OnlyLargePlants { 1.0 }, DropUnknownMunicipalities(distances), RemoveWrongLocations(distances))
+    .refine(OnlyLargePlants { 1.0 })
+    .and("raw.destatis_municipality_changes", DESTATIS_CHANGES, changes, ::PlantsAndChanges)
+    .build(MoveToTodaysMunicipality(distances))
+    .refine(DropUnknownMunicipalities(distances), RemoveWrongLocations(distances))
     .build(GroupIntoBatterySites)
     .check(EnoughProjects(store))
     .saveTo("energy_projects", "battery_storages") { projects, fresh -> store.save(projects, MASTR, fresh) }

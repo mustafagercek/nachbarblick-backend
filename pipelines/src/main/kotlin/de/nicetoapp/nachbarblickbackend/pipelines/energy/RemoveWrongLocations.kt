@@ -3,6 +3,7 @@ package de.nicetoapp.nachbarblickbackend.pipelines.energy
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.AreaDistances
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
 
 /**
  * Municipality and coordinates are entered separately and sometimes contradict each other, e.g. wind turbines
@@ -25,7 +26,16 @@ class RemoveWrongLocations<D>(private val distances: AreaDistances) : PipelineSt
         )
     }
 
+    override fun check(before: RegisterExtract<D>, after: RegisterExtract<D>, effect: StepEffect) {
+        fun located(extract: RegisterExtract<D>) = extract.plants.count { it.plant.location != null }
+        val (all, left) = located(before) to located(after)
+        effect.show("${all - left} of $all locations removed (${percent(all - left, all)})")
+        if (all - left > all * MAX_REMOVED_PERCENT / 100) effect.warn("more than $MAX_REMOVED_PERCENT % of the locations removed")
+    }
+
     private companion object {
+        /** It was 0.8 to 1.9 % in December 2026 */
+        const val MAX_REMOVED_PERCENT = 3.0
         const val MAX_OFF_KM = 10.0
     }
 }

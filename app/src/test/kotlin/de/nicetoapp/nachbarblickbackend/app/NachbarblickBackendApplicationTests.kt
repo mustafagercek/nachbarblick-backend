@@ -61,7 +61,7 @@ class NachbarblickBackendApplicationTests {
             .query(Int::class.java).single()
         assertEquals(31, tables)
         val error = assertThrows<IllegalArgumentException> { runImports.run(setOf("typo")) }
-        assertEquals("Unknown: typo. There are: areas, population, municipality_changes, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
+        assertEquals("Unknown: typo. There are: areas, municipality_changes, population, wind_turbines, solar_parks, battery_storages, amenities, charging_stations, hospitals", error.message)
         assertEquals(BUILT_TABLES, buildTables.names)
     }
 

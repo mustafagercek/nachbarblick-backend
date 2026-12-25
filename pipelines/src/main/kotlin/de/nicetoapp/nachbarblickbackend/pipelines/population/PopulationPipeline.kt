@@ -1,5 +1,8 @@
 package de.nicetoapp.nachbarblickbackend.pipelines.population
 
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.DESTATIS_CHANGES
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.DestatisChanges
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.MunicipalityChange
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.DownloadRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Interpreter
@@ -23,12 +26,10 @@ import org.springframework.transaction.support.TransactionTemplate
  */
 @Configuration
 class PopulationPipeline {
-    private val downloads = Downloads()
-
     @Bean
     @Order(2)
     fun population(raw: JdbcRawStore, jdbc: JdbcTemplate, transaction: TransactionTemplate) = Pipeline(
-        downloads = listOf(DownloadRaw("population", Vg250PopulationSource(downloads), raw), DownloadRaw("municipality_changes", DestatisChangeSource(downloads), raw)),
+        downloads = listOf(DownloadRaw("population", Vg250PopulationSource(Downloads()), raw)),
         tables = listOf(populationTable(raw, JdbcPopulationStore(jdbc, transaction))),
     )
 }

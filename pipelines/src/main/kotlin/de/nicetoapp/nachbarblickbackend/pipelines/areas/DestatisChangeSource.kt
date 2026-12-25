@@ -1,4 +1,4 @@
-package de.nicetoapp.nachbarblickbackend.pipelines.population
+package de.nicetoapp.nachbarblickbackend.pipelines.areas
 
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Downloads

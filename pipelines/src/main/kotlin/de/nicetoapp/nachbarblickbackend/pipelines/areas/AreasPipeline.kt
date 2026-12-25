@@ -17,16 +17,18 @@ import org.springframework.transaction.support.TransactionTemplate
  * ```
  * BKG -> raw.bkg_areas -> interpret -> simplify boundaries -> label points -> districts, municipalities
  * ```
- * Comes first, all other data refers to it.
+ * Comes first, all other data refers to it. Also downloads raw.destatis_municipality_changes: who belongs to whom today. The other pipelines need it
+ * for entries with the key of a former municipality.
  */
 @Configuration
 class AreasPipeline {
-    private val source = Vg250AreaSource(Downloads())
+    private val downloads = Downloads()
+    private val source = Vg250AreaSource(downloads)
 
     @Bean
     @Order(1)
     fun areas(raw: JdbcRawStore, jdbc: JdbcTemplate, transaction: TransactionTemplate) = Pipeline(
-        downloads = listOf(DownloadRaw(AREAS, source, raw)),
+        downloads = listOf(DownloadRaw(AREAS, source, raw), DownloadRaw("municipality_changes", DestatisChangeSource(downloads), raw)),
         tables = listOf(tables(raw, JdbcAreaStore(jdbc, transaction))),
     )
 

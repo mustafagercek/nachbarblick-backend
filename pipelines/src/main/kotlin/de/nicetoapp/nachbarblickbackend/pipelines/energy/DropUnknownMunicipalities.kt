@@ -3,8 +3,9 @@ package de.nicetoapp.nachbarblickbackend.pipelines.energy
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.AreaDistances
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineStep
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
 
-/** Leaves out plants in municipalities we do not have, probably merged since. Every project needs one that we have */
+/** Leaves out plants in municipalities we do not have, and that [MoveToTodaysMunicipality] could not move. Every project needs one that we have */
 class DropUnknownMunicipalities<D>(private val distances: AreaDistances) : PipelineStep<RegisterExtract<D>> {
     override val name = "drop_unknown_municipalities"
 
@@ -14,4 +15,6 @@ class DropUnknownMunicipalities<D>(private val distances: AreaDistances) : Pipel
         drop.forEach { report.issue(it.plant.externalId, "Unknown municipality ${it.plant.municipality.value}, left out") }
         return data.copy(plants = keep)
     }
+
+    override fun check(before: RegisterExtract<D>, after: RegisterExtract<D>, effect: StepEffect) = effect.leftOut(before, after, maxPercent = 0.1)
 }

@@ -6,17 +6,21 @@ import de.nicetoapp.nachbarblickbackend.domain.model.MunicipalityKey
 import de.nicetoapp.nachbarblickbackend.domain.model.SolarKind
 import de.nicetoapp.nachbarblickbackend.domain.model.Source
 import de.nicetoapp.nachbarblickbackend.pipelines.areas.AreaDistances
+import de.nicetoapp.nachbarblickbackend.pipelines.areas.MunicipalityChange
 import de.nicetoapp.nachbarblickbackend.pipelines.energy.RegisteredPlant.Phase
 import de.nicetoapp.nachbarblickbackend.pipelines.places.details
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.FakeRaw
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.ImportResult
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.Interpreter
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.SuspiciousImport
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.LocalDate
+import kotlin.math.abs
 
 class EnergyPipelineTest {
     private var saved: List<EnergyProject<WindDetails>>? = null
@@ -25,7 +29,7 @@ class EnergyPipelineTest {
     // In these tests the latitude simply is the distance in km
     private val distances = object : AreaDistances {
         override fun toMunicipalityKm(points: List<Pair<MunicipalityKey, GeoPoint>>) = points.map { it.second.lat }
-        override fun knownMunicipalities(keys: Set<MunicipalityKey>) = keys.filter { it.value != "08136999" }.toSet()
+        override fun knownMunicipalities(keys: Set<MunicipalityKey>) = keys.filter { !it.value.startsWith("081369") }.toSet()
     }
     private val store = object : EnergyProjectStore<WindDetails> {
         override fun count() = known
@@ -147,5 +151,45 @@ class EnergyPipelineTest {
             registered("1", StorageDetails(2.0), "SEL1", 1.0), registered("2", StorageDetails(null), "SEL2", 0.99),
         ), distances, store).run()
         assertEquals(listOf("storage:SEL1:operating" to "Batteriespeicher Ort"), store.projects.map { it.externalId to it.name })
+    }
+
+    private fun change(old: String, new: String, residents: Int) = MunicipalityChange(LocalDate.of(2019, 1, 1), MunicipalityKey(old), MunicipalityKey(new), residents)
+
+    @Test
+    fun `plants of a former municipality belong to the one of today`() {
+        // The distance in km is the last digit of the municipality minus the latitude
+        val distances = object : AreaDistances by distances {
+            override fun toMunicipalityKm(points: List<Pair<MunicipalityKey, GeoPoint>>) = points.map { (key, at) -> abs(key.value.takeLast(1).toInt() - at.lat) }
+        }
+        val step = MoveToTodaysMunicipality<WindDetails>(distances)
+        val changes = listOf(change("08136900", "08136005", 100), change("08136901", "08136001", 10), change("08136901", "08136004", 90))
+        val plants = listOf(
+            turbine("merged", municipality = "08136900"), turbine("divided", municipality = "08136901", km = 1.0),
+            turbine("no location", municipality = "08136901").let { it.copy(plant = it.plant.copy(location = null)) },
+            turbine("unknown", municipality = "08136999"), turbine("same", municipality = "08136002"),
+        )
+        val before = PlantsAndChanges(RegisterExtract(plants, 0), changes)
+        val after = step.build(before, PipelineReport())
+        assertEquals(listOf("08136005", "08136001", "08136004", "08136999", "08136002"), after.plants.map { it.plant.municipality.value })
+        val effect = StepEffect().also { step.check(before, after, it) }
+        assertEquals("3 plants moved, from 2 former municipalities", effect.numbers.first())
+    }
+
+    @Test
+    fun `the steps warn if they take away too much`() {
+        fun <A, B> effect(check: (A, B, StepEffect) -> Unit, before: A, after: B) = StepEffect().also { check(before, after, it) }
+        val all = RegisterExtract(List(100) { turbine("$it") }, 0)
+        fun first(n: Int) = all.copy(plants = all.plants.take(n))
+        val large = OnlyLargePlants<WindDetails> { 0.1 }
+        assertEquals(listOf("10 of 100 plants left out (10.0 %)"), effect(large::check, all, first(90)).numbers)
+        assertEquals(listOf(0, 1), listOf(90, 89).map { effect(large::check, all, first(it)).warnings.size })
+        assertEquals(1, effect(DropUnknownMunicipalities<WindDetails>(distances)::check, all, first(99)).warnings.size)
+        fun without(n: Int) = all.copy(plants = all.plants.mapIndexed { i, it -> if (i < n) it.copy(plant = it.plant.copy(location = null)) else it })
+        assertEquals(listOf(0, 1), listOf(3, 4).map { effect(RemoveWrongLocations<WindDetails>(distances)::check, all, without(it)).warnings.size })
+
+        val planned = RegisterExtract(listOf(turbine("1", start = "2020-01-01"), turbine("2", park = "B", start = "2999-01-01")), 0)
+        val projects = GroupIntoWindParks.build(planned, PipelineReport())
+        assertEquals(listOf("2 plants -> 2 projects, the largest has 1 (Park)", "1 of 2 planned projects should have started already"), effect(GroupIntoWindParks::check, planned, projects).numbers)
+        assertEquals(listOf("2 plants before, but 1 in projects"), effect(GroupIntoWindParks::check, planned, projects.take(1)).warnings)
     }
 }

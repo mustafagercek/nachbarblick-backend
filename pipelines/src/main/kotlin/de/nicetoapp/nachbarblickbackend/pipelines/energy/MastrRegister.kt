@@ -36,9 +36,8 @@ val MASTR = Source(
  *
  * - **No municipality key** (1,920 wind, 10 solar, 35 storage): at sea, abroad, or only the 5 digits of the
  *   district. Left out here and only counted.
- * - **Municipality key we do not know** (196 wind, 65 solar): probably municipalities that have merged since.
- *   Left out by the pipeline and noted in import_issues. Idea, not built: find the municipality by the
- *   coordinates, and accept it only if the state (first 2 digits) is the same.
+ * - **Municipality key we do not know** (196 wind, 65 solar): municipalities that have merged since. The pipeline
+ *   finds today's one with the changes of Destatis. If that fails, it is left out and noted in import_issues.
  * - **Coordinates contradict the municipality** (767 wind, 318 solar, 12 storage): more than 10 km outside its
  *   boundary, some even in the North Sea. The pipeline keeps plant and municipality, drops the coordinates and
  *   notes it in import_issues. We trust the municipality more, but cannot know which of the two is wrong.

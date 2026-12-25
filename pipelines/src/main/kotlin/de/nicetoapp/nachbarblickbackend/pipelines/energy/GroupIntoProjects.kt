@@ -5,6 +5,8 @@ import de.nicetoapp.nachbarblickbackend.domain.model.SolarKind
 import de.nicetoapp.nachbarblickbackend.pipelines.energy.RegisteredPlant.Phase
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineBuilder
 import de.nicetoapp.nachbarblickbackend.pipelines.shared.PipelineReport
+import de.nicetoapp.nachbarblickbackend.pipelines.shared.StepEffect
+import java.time.LocalDate
 
 /** Puts plants that belong together into one project. Planned and operating ones are always separate */
 abstract class GroupIntoProjects<D> : PipelineBuilder<RegisterExtract<D>, List<EnergyProject<D>>> {
@@ -18,6 +20,16 @@ abstract class GroupIntoProjects<D> : PipelineBuilder<RegisterExtract<D>, List<E
         report.note("${projects.size} projects with ${data.plants.size} plants")
         report.note("${data.withoutMunicipality} without municipality left out")
         return projects
+    }
+
+    override fun check(before: RegisterExtract<D>, after: List<EnergyProject<D>>, effect: StepEffect) {
+        val largest = after.maxByOrNull { it.plants.size } ?: return
+        effect.show("${before.plants.size} plants -> ${after.size} projects, the largest has ${largest.plants.size} (${largest.name})")
+        val planned = after.filter { it.expectedStart != null }
+        val late = planned.count { it.expectedStart!! < LocalDate.now() }
+        if (planned.isNotEmpty()) effect.show("$late of ${planned.size} planned projects should have started already")
+        val plants = after.sumOf { it.plants.size }
+        if (plants != before.plants.size) effect.warn("${before.plants.size} plants before, but $plants in projects")
     }
 
     private fun toProject(id: String, members: List<RegisteredPlant<D>>): EnergyProject<D> {
